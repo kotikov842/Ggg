@@ -14,9 +14,10 @@
     font-size:12px;font-weight:bold;text-shadow:0 1px 2px #000;pointer-events:none;z-index:10;line-height:1.5;
     background:rgba(0,0,0,.42);padding:6px 10px;border-radius:10px;border:1px solid rgba(255,255,255,.18)}
   #hud .money{color:#ffd83d}#hud .hp{color:#ff9a3d}#hud .stars{color:#ff4040}
-  #hint{position:fixed;left:8px;bottom:calc(170px + env(safe-area-inset-bottom));color:#fff;font-size:13px;
-    text-shadow:0 1px 2px #000;pointer-events:none;z-index:10;max-width:55%;
-    background:rgba(0,0,0,.42);padding:5px 9px;border-radius:10px;border:1px solid rgba(255,255,255,.18)}
+  #hint{position:fixed;left:50%;transform:translateX(-50%);top:calc(58px + env(safe-area-inset-top));
+    color:#fff;font-size:12px;text-shadow:0 1px 2px #000;pointer-events:none;z-index:10;max-width:70%;
+    text-align:center;background:rgba(0,0,0,.45);padding:5px 10px;border-radius:10px;
+    border:1px solid rgba(255,255,255,.18)}
   #toasts{position:fixed;top:20%;left:50%;transform:translateX(-50%);z-index:20;pointer-events:none;text-align:center;width:100%}
   .toast{background:rgba(0,0,0,.65);color:#ffd83d;font-size:15px;font-weight:bold;padding:8px 14px;
     border-radius:10px;margin:4px auto;width:max-content;max-width:80vw;animation:tst 2.6s forwards}
@@ -30,8 +31,8 @@
     z-index:15;text-shadow:0 1px 2px #000;font-size:13px;line-height:1.1}
   .btn:active{background:rgba(255,216,61,.55);transform:scale(.9)}
   .btn{transition:transform .08s, background .15s}
-  #bSide{right:128px;top:calc(6px + env(safe-area-inset-top))}
-  #bView{right:16px;bottom:calc(428px + env(safe-area-inset-bottom));width:56px;height:56px;font-size:22px}
+  #bSide{right:184px;top:calc(6px + env(safe-area-inset-top))}
+  #bView{right:128px;top:calc(6px + env(safe-area-inset-top))}
   #side{position:fixed;top:0;bottom:0;left:0;width:212px;background:rgba(12,14,24,.96);z-index:36;
     padding:52px 12px 12px;transform:translateX(-110%);transition:transform .25s ease;border-radius:0 14px 14px 0}
   #side.open{transform:none}
@@ -51,14 +52,14 @@
   #cross:before,#cross:after{content:'';position:absolute;background:rgba(255,255,255,.9);box-shadow:0 0 4px rgba(0,0,0,.9)}
   #cross:before{left:10px;top:0;width:2px;height:22px}
   #cross:after{left:0;top:10px;width:22px;height:2px}
-  .btn.top{width:46px;height:46px;font-size:22px}
-  #bFire{right:16px;bottom:calc(96px + env(safe-area-inset-bottom));width:84px;height:84px;font-size:30px}
-  #bJump{right:112px;bottom:calc(26px + env(safe-area-inset-bottom));width:64px;height:64px;font-size:26px}
-  #bGun{right:16px;bottom:calc(196px + env(safe-area-inset-bottom));width:64px;height:64px;font-size:24px}
-  #bAct{right:112px;bottom:calc(112px + env(safe-area-inset-bottom));width:64px;height:64px;font-size:20px}
-  #bEat{right:16px;bottom:calc(276px + env(safe-area-inset-bottom));width:56px;height:56px;font-size:24px}
-  #bBroom{right:84px;bottom:calc(276px + env(safe-area-inset-bottom));width:56px;height:56px;font-size:24px}
-  #bRadio{right:16px;bottom:calc(352px + env(safe-area-inset-bottom));width:56px;height:56px;font-size:24px}
+  .btn.top{width:46px;height:46px;font-size:20px}
+  #bFire{right:14px;bottom:calc(88px + env(safe-area-inset-bottom));width:80px;height:80px;font-size:30px}
+  #bJump{right:102px;bottom:calc(24px + env(safe-area-inset-bottom));width:56px;height:56px;font-size:22px}
+  #bAct{right:102px;bottom:calc(88px + env(safe-area-inset-bottom));width:56px;height:56px;font-size:17px}
+  #bGun{right:102px;bottom:calc(152px + env(safe-area-inset-bottom));width:56px;height:56px;font-size:22px}
+  #bEat{right:166px;bottom:calc(88px + env(safe-area-inset-bottom));width:56px;height:56px;font-size:22px}
+  #bBroom{right:166px;bottom:calc(152px + env(safe-area-inset-bottom));width:56px;height:56px;font-size:22px}
+  #bRadio{right:166px;bottom:calc(24px + env(safe-area-inset-bottom));width:56px;height:56px;font-size:20px}
   #bPhone{right:16px;top:calc(6px + env(safe-area-inset-top))}
   #bSound{right:72px;top:calc(6px + env(safe-area-inset-top))}
   .hidden{display:none!important}
@@ -91,8 +92,10 @@
     text-align:center;padding:16px}
   #menu h1{font-size:36px;margin:0 0 6px;text-shadow:0 3px 10px #000}
   #menu p{margin:4px 0;font-size:14px;text-shadow:0 1px 2px #000}
-  #menu button{font-size:24px;padding:14px 46px;border-radius:14px;border:0;background:#ffd83d;
-    color:#222;font-weight:bold;margin:14px 0 10px;box-shadow:0 4px 16px rgba(0,0,0,.5)}
+  #menu button{font-size:20px;padding:12px 36px;border-radius:14px;border:0;background:#ffd83d;
+    color:#222;font-weight:bold;margin:11px 0 8px;box-shadow:0 4px 16px rgba(0,0,0,.5)}
+  #menu .mver{display:inline-block;font-size:12px;background:rgba(0,0,0,.35);padding:3px 12px;
+    border-radius:12px;margin:0 0 6px}
   #menu .mrow{font-size:12px;opacity:.92;margin:2px 0}
 </style>
 </head>
@@ -126,6 +129,7 @@
 
 <div id="menu">
   <h1>🐷 ПЕППА-СИТИ 3D</h1>
+  <p class="mver">v9.0.0 «VISUAL OVERHAUL»</p>
   <p>Большой город · деревня Пяткино · трафик · пешеходы · тюнинг · танк</p>
   <button id="bCont" class="hidden" onclick="startGame()">▶ ПРОДОЛЖИТЬ</button>
   <button onclick="startGame()">▶ ИГРАТЬ</button>
@@ -297,7 +301,7 @@ function addBuilding(x, z, w, d, h, c) {
   const mat = c && c.isMaterial ? c : new THREE.MeshLambertMaterial({ color: c });
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
   m.position.set(x, h / 2, z); scene.add(m);
-  solids.push({ x, z, hx: w / 2, hz: d / 2 });
+  solids.push({ x, z, hx: w / 2, hz: d / 2, h });
   return m;
 }
 const grid = [-210, -165, -120, -75, -30, 15, 60, 105, 150, 195];
@@ -1644,8 +1648,7 @@ function loop(now) {
       if (!blocked(nx, player.position.z, 0.7)) player.position.x = nx;
       if (!blocked(player.position.x, nz, 0.7)) player.position.z = nz;
       player.rotation.y = Math.atan2(dx, dz);
-      player.children[0].rotation.z = Math.sin(now / 90) * 0.1;
-    } else player.children[0].rotation.z = 0;
+    }
   }
 
   for (const car of cars) {
@@ -1673,10 +1676,11 @@ function loop(now) {
     const tx = player.position.x - Math.sin(yaw) * Math.cos(pitch) * camDist;
     const tz = player.position.z - Math.cos(yaw) * Math.cos(pitch) * camDist;
     const ty = player.position.y + 4.5 - Math.sin(pitch) * camDist;
+    const cf = V9VIS.cameraFix(tx, ty, tz);
     const k = Math.min(1, dt * 9);
-    camera.position.x += (tx - camera.position.x) * k;
-    camera.position.y += (Math.max(1, ty) - camera.position.y) * k;
-    camera.position.z += (tz - camera.position.z) * k;
+    camera.position.x += (cf[0] - camera.position.x) * k;
+    camera.position.y += (Math.max(1, cf[1]) - camera.position.y) * k;
+    camera.position.z += (cf[2] - camera.position.z) * k;
     camera.lookAt(player.position.x, player.position.y + 2, player.position.z);
   }
   fpGun.visible = state.fp && !state.driving;
@@ -1688,6 +1692,7 @@ function loop(now) {
     fpGun.rotation.x = movingHand ? Math.sin(now / 110) * 0.03 : 0;
   }
   if (fpWheel.visible) fpWheel.rotation.z = ms * 0.5;
+  V9VIS.anim(dt, now, mf, ms);
 
   if (buba.alive) {
     const d = BUBA.position.distanceTo(player.position);
@@ -2033,6 +2038,7 @@ const V8 = (function () {
     scene.children.forEach(() => {});
     ambient.intensity = 0.3 + dl * 0.4;
     sun.intensity = 0.15 + dl * 0.75;
+    if (window.__v8hemi) window.__v8hemi.intensity = 0.2 + dl * 0.4;
     lampMat.emissive.setHex(dl < 0.35 ? 0xffe9a0 : 0x000000);
     return dl;
   }
@@ -3183,6 +3189,402 @@ const V8 = (function () {
 })();
 window.V8 = V8;
 
+
+/* ================================================================
+   ==== V9VIS «VISUAL OVERHAUL»: стиль, свет, Пеппа, камера,     ====
+   ==== города, машины, интерфейс. Работает поверх v8.           ====
+   ================================================================ */
+const V9VIS = (function () {
+  const rnd = (a, b) => a + Math.random() * (b - a);
+
+  /* ---------- СВЕТ: полусфера + тёплое солнце ---------- */
+  const hemi = new THREE.HemisphereLight(0xcfe4ff, 0x6a8f5a, 0.55);
+  scene.add(hemi);
+  window.__v8hemi = hemi;
+  const existingAmbient = scene.children.find(o => o.isAmbientLight);
+  if (existingAmbient) existingAmbient.intensity = 0.45;
+  sun.color.setHex(0xfff0d8);
+
+  /* ---------- НОВЫЕ ВЫВЕСКИ: спрайты, всегда лицом к камере ---------- */
+  const _origLabel = label;
+  label = function (text, x, y, z, color, bg) {
+    const c = document.createElement('canvas'); c.width = 512; c.height = 128;
+    const g = c.getContext('2d');
+    try {
+      const r = 26;
+      g.fillStyle = bg || 'rgba(10,14,26,0.82)';
+      if (g.roundRect) { g.beginPath(); g.roundRect(4, 4, 504, 120, r); g.fill(); g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 6; g.stroke(); }
+      else g.fillRect(0, 0, 512, 128);
+      g.font = 'bold 56px Arial'; g.fillStyle = color || '#fff';
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(text, 256, 68);
+    } catch (e) {}
+    const t = new THREE.CanvasTexture(c);
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthTest: true }));
+    sp.scale.set(7.5, 1.9, 1);
+    sp.position.set(x, y, z);
+    scene.add(sp);
+    return sp;
+  };
+
+  /* ---------- НОВАЯ ПЕППА ---------- */
+  function peppaPart(geo, hex, x, y, z, parent, sx, sy, sz) {
+    const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: hex }));
+    m.position.set(x, y, z);
+    if (sx !== undefined) m.scale.set(sx, sy, sz);
+    parent.add(m);
+    return m;
+  }
+  const PEPPA_PINK = 0xfa96b4, PEPPA_DARK = 0xe13c46, PEPPA_SNOUT = 0xff7896;
+  function buildPeppaParts(g) {
+    const body = peppaPart(new THREE.SphereGeometry(0.62, 12, 10), PEPPA_DARK, 0, 0.98, 0, g, 1, 1.08, 0.85);
+    const dress = peppaPart(new THREE.ConeGeometry(0.66, 0.72, 12), PEPPA_DARK, 0, 0.72, 0, g);
+    const headG = new THREE.Group(); headG.position.set(0, 1.86, 0.04); g.add(headG);
+    const head = peppaPart(new THREE.SphereGeometry(0.5, 14, 12), PEPPA_PINK, 0, 0, 0, headG, 1, 0.95, 0.92);
+    const snout = peppaPart(new THREE.CylinderGeometry(0.16, 0.19, 0.22, 10), PEPPA_SNOUT, 0, -0.02, 0.46, headG);
+    snout.rotation.x = Math.PI / 2;
+    peppaPart(new THREE.CylinderGeometry(0.03, 0.03, 0.06, 6), 0xc25a76, -0.06, -0.02, 0.58, headG).rotation.x = Math.PI / 2;
+    peppaPart(new THREE.CylinderGeometry(0.03, 0.03, 0.06, 6), 0xc25a76, 0.06, -0.02, 0.58, headG).rotation.x = Math.PI / 2;
+    const earL = peppaPart(new THREE.ConeGeometry(0.09, 0.22, 8), PEPPA_PINK, -0.26, 0.44, -0.02, headG);
+    earL.rotation.z = 0.25;
+    const earR = peppaPart(new THREE.ConeGeometry(0.09, 0.22, 8), PEPPA_PINK, 0.26, 0.44, -0.02, headG);
+    earR.rotation.z = -0.25;
+    const eyeL = peppaPart(new THREE.SphereGeometry(0.075, 8, 8), 0xffffff, -0.17, 0.12, 0.4, headG);
+    const eyeR = peppaPart(new THREE.SphereGeometry(0.075, 8, 8), 0xffffff, 0.17, 0.12, 0.4, headG);
+    peppaPart(new THREE.SphereGeometry(0.035, 6, 6), 0x1a1a1a, -0.17, 0.12, 0.46, headG);
+    peppaPart(new THREE.SphereGeometry(0.035, 6, 6), 0x1a1a1a, 0.17, 0.12, 0.46, headG);
+    peppaPart(new THREE.SphereGeometry(0.03, 6, 6), 0xc25a76, 0, 0.24, 0.43, headG);
+    const armL = new THREE.Group(); armL.position.set(-0.56, 1.28, 0); g.add(armL);
+    const armR = new THREE.Group(); armR.position.set(0.56, 1.28, 0); g.add(armR);
+    const armGeo = new THREE.CylinderGeometry(0.08, 0.07, 0.52, 8);
+    const armLm = peppaPart(armGeo, PEPPA_PINK, 0, -0.22, 0, armL);
+    const armRm = peppaPart(armGeo, PEPPA_PINK, 0, -0.22, 0, armR);
+    const legL = new THREE.Group(); legL.position.set(-0.22, 0.4, 0); g.add(legL);
+    const legR = new THREE.Group(); legR.position.set(0.22, 0.4, 0); g.add(legR);
+    const legGeo = new THREE.CylinderGeometry(0.09, 0.09, 0.42, 8);
+    peppaPart(legGeo, PEPPA_PINK, 0, -0.2, 0, legL);
+    peppaPart(legGeo, PEPPA_PINK, 0, -0.2, 0, legR);
+    peppaPart(new THREE.BoxGeometry(0.2, 0.1, 0.3), 0x222222, 0, -0.4, 0.05, legL);
+    peppaPart(new THREE.BoxGeometry(0.2, 0.1, 0.3), 0x222222, 0, -0.4, 0.05, legR);
+    peppaPart(new THREE.SphereGeometry(0.07, 6, 6), PEPPA_PINK, 0, 1.06, -0.62, g);
+    g.userData.peppa = { headG, armL, armR, legL, legR, dress, body, eyeL, eyeR };
+    return g;
+  }
+  function buildPeppa(parent) {
+    const g = new THREE.Group();
+    parent.add(g);
+    buildPeppaParts(g);
+    return g;
+  }
+
+  /* ---------- АНИМАЦИИ ПЕППЫ ---------- */
+  let prevDriving = null, prevHp = 100, bounceT = 0, hurtT = 0, animMoving = false, animNow = 0;
+  function animPeppa(dt, now, mf, ms) {
+    animNow = now;
+    const parts = playerMesh.userData && playerMesh.userData.peppa;
+    if (!parts) return;
+    const walking = !state.driving && (Math.abs(mf || 0) + Math.abs(ms || 0)) > 0.05;
+    animMoving = walking;
+    const run = walking && (touchSprint || keys['ShiftLeft']);
+    const spd = run ? 10 : 14;
+    if (walking) {
+      const sw = Math.sin(now / spd) * (run ? 0.85 : 0.5);
+      parts.armL.rotation.x = sw;
+      parts.armR.rotation.x = -sw;
+      parts.legL.rotation.x = -sw * 0.8;
+      parts.legR.rotation.x = sw * 0.8;
+      const bob = Math.abs(Math.sin(now / spd)) * (run ? 0.12 : 0.06);
+      playerMesh.position.y = bob;
+      parts.body.rotation.x = run ? 0.15 : 0.05;
+    } else {
+      parts.armL.rotation.x += (0 - parts.armL.rotation.x) * Math.min(1, dt * 8);
+      parts.armR.rotation.x += (0 - parts.armR.rotation.x) * Math.min(1, dt * 8);
+      parts.legL.rotation.x += (0 - parts.legL.rotation.x) * Math.min(1, dt * 8);
+      parts.legR.rotation.x += (0 - parts.legR.rotation.x) * Math.min(1, dt * 8);
+      playerMesh.position.y += (0 - playerMesh.position.y) * Math.min(1, dt * 8);
+      parts.body.rotation.x += (0 - parts.body.rotation.x) * Math.min(1, dt * 8);
+    }
+    if (player.position.y > 0.05) {
+      parts.legL.rotation.x = 0.7; parts.legR.rotation.x = 0.7;
+      parts.armL.rotation.x = -1.2; parts.armR.rotation.x = -1.2;
+    }
+    if (state.driving !== prevDriving) {
+      prevDriving = state.driving;
+      bounceT = 0.35;
+      playerMesh.visible = !state.fp;
+    }
+    const gs = state.giantT > 0 ? 2 : 1;
+    if (bounceT > 0) {
+      bounceT -= dt;
+      const k = 1 + Math.sin(bounceT / 0.35 * Math.PI) * 0.25;
+      playerMesh.scale.set(k * gs, (2 - k) * gs, k * gs);
+    } else playerMesh.scale.set(gs, gs, gs);
+    if (state.hp < prevHp - 0.5) { hurtT = 0.4; prevHp = state.hp; }
+    else if (state.hp > prevHp) prevHp = state.hp;
+    if (hurtT > 0) {
+      hurtT -= dt;
+      parts.headG.rotation.z = Math.sin(now / 30) * 0.18;
+    } else parts.headG.rotation.z = 0;
+  }
+
+  /* ---------- КАМЕРА: защита от попадания внутрь объектов ---------- */
+  function cameraFix(tx, ty, tz) {
+    const hx = player.position.x, hz = player.position.z;
+    const hy = player.position.y + 2;
+    let bestT = 1;
+    for (let i = 1; i <= 10; i++) {
+      const t = i / 10;
+      const px = hx + (tx - hx) * t, py = hy + (ty - hy) * t, pz = hz + (tz - hz) * t;
+      let hit = py < 1.1;
+      if (!hit) {
+        for (const s of solids) {
+          if (Math.abs(px - s.x) < s.hx + 0.8 && Math.abs(pz - s.z) < s.hz + 0.8 &&
+              py < (s.h || 30) + 0.5) { hit = true; break; }
+        }
+      }
+      if (!hit) {
+        for (const c of cars) {
+          if (c === state.driving || c.scrapped || !c.g) continue;
+          const cp = c.g.position;
+          if (Math.hypot(px - cp.x, pz - cp.z) < 2.8 && py < 3.2) { hit = true; break; }
+        }
+      }
+      if (hit) { bestT = Math.max(0.25, (i - 1) / 10); break; }
+    }
+    const fx = hx + (tx - hx) * bestT, fy = hy + (ty - hy) * bestT, fz = hz + (tz - hz) * bestT;
+    return [fx, Math.max(1.2, fy), fz];
+  }
+
+  /* ---------- ДОМА: крыши, двери, балконы (в меру мешей) ---------- */
+  const seenRoofs = new Set();
+  function decorateBuildings() {
+    let budget = 260;
+    for (const m of scene.children.slice()) {
+      if (budget <= 0) break;
+      const geo = m.geometry;
+      if (!geo || geo.type !== 'BoxGeometry' || !m.material || !m.material.map) continue;
+      const p = m.position;
+      if (p.y < 2 || Math.abs(p.x) > 215 || Math.abs(p.z) > 215) continue;
+      const w = geo.parameters.width, d = geo.parameters.depth, h = geo.parameters.height;
+      if (w < 6 || d < 5 || h < 5) continue;
+      if (seenRoofs.has(p.x + '|' + p.z)) continue;
+      seenRoofs.add(p.x + '|' + p.z);
+      const roofMat = new THREE.MeshLambertMaterial({ color: 0x6b4a3a });
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(w + 0.9, 0.55, d + 0.9), roofMat);
+      roof.position.set(p.x, h + 0.28, p.z);
+      scene.add(roof);
+      budget--;
+      const door = new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.3, 0.16),
+        new THREE.MeshLambertMaterial({ color: 0x4a3226 }));
+      door.position.set(p.x, 1.15, p.z + d / 2 + 0.1);
+      scene.add(door);
+      budget--;
+      if (h > 11 && budget > 40) {
+        const bMat = new THREE.MeshLambertMaterial({ color: 0xb8b0a2 });
+        const rMat = new THREE.MeshLambertMaterial({ color: 0x555a60 });
+        for (let fy = 5; fy < h - 1.5; fy += 4) {
+          const bl = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.16, 1.1), bMat);
+          bl.position.set(p.x + w / 4, fy, p.z + d / 2 + 0.55);
+          scene.add(bl);
+          const rl = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.7, 0.08), rMat);
+          rl.position.set(p.x + w / 4, fy + 0.42, p.z + d / 2 + 1.05);
+          scene.add(rl);
+          budget -= 2;
+        }
+      }
+    }
+  }
+
+  /* ---------- ИЗБЫ ПЯТКИНО: двускатные крыши, труба, наличники ---------- */
+  function decorateVillage() {
+    const V = VILLAGE;
+    const roofMat = new THREE.MeshLambertMaterial({ color: 0x4f6b3a });
+    for (const zz of [-10, 10]) {
+      for (const xx of [V.x - 12, V.x, V.x + 12]) {
+        const g = new THREE.Group(); g.position.set(xx, 4.2, zz); scene.add(g);
+        const r1 = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.28, 7.6), roofMat);
+        r1.rotation.z = 0.62; r1.position.set(-1.65, 1.05, 0); g.add(r1);
+        const r2 = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.28, 7.6), roofMat);
+        r2.rotation.z = -0.62; r2.position.set(1.65, 1.05, 0); g.add(r2);
+        box(0.7, 1.6, 0.7, 0x8a4a3a, xx + 1.8, 5.6, zz);
+        box(1.7, 0.16, 0.16, 0xf5f0e6, xx, 2.4, zz + 3.12);
+        box(1.7, 0.16, 0.16, 0xf5f0e6, xx, 1.3, zz + 3.12);
+      }
+    }
+    box(2.2, 0.12, 2.2, 0x8a4a3a, WELL.x, 4.1, WELL.z);
+    box(0.22, 2.4, 0.22, 0x5a3a1a, WELL.x - 1.2, 5.2, WELL.z);
+    box(0.22, 2.4, 0.22, 0x5a3a1a, WELL.x + 1.2, 5.2, WELL.z);
+  }
+
+  /* ---------- ДЕРЕВЬЯ: InstancedMesh (2 draw call на всё) ---------- */
+  function plantTrees() {
+    const spots = [];
+    const gridL = [-210, -165, -120, -75, -30, 15, 60, 105, 150, 195];
+    for (let gi = 0; gi < gridL.length; gi++) {
+      for (let k = 0; k < 7; k++) {
+        const along = rnd(-205, 205);
+        const side = Math.random() < 0.5 ? -1 : 1;
+        let x, z;
+        if (Math.random() < 0.5) { x = along; z = gridL[gi] + side * 9; }
+        else { x = gridL[gi] + side * 9; z = along; }
+        if (blocked(x, z, 1.2)) continue;
+        if (Math.hypot(x - player.position.x, z - player.position.z) < 6) continue;
+        spots.push([x, z]);
+      }
+    }
+    const forV = spots.filter(p => Math.hypot(p[0] - VILLAGE.x, p[1] - VILLAGE.z) < 55).slice(0, 14);
+    const trunkGeo = new THREE.CylinderGeometry(0.22, 0.32, 2.6, 6);
+    const trunkMat = new THREE.MeshLambertMaterial({ color: 0x6b4a2f });
+    const crownGeo = new THREE.IcosahedronGeometry(1.7, 0);
+    const crownMat = new THREE.MeshLambertMaterial({ color: 0x3f7a34 });
+    const n = spots.length;
+    const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, n);
+    const crowns = new THREE.InstancedMesh(crownGeo, crownMat, n);
+    const mtx = new THREE.Matrix4();
+    for (let i = 0; i < n; i++) {
+      const sc = rnd(0.8, 1.5);
+      mtx.makeScale(sc, sc, sc);
+      mtx.setPosition(spots[i][0], 1.3 * sc, spots[i][1]);
+      trunks.setMatrixAt(i, mtx);
+      mtx.setPosition(spots[i][0], 3.2 * sc, spots[i][1]);
+      crowns.setMatrixAt(i, mtx);
+    }
+    scene.add(trunks); scene.add(crowns);
+    for (const p of forV) {
+      const t = new THREE.Mesh(trunkGeo, trunkMat);
+      t.position.set(p[0], 1.1, p[1]); t.scale.setScalar(rnd(0.6, 0.9)); scene.add(t);
+      const c = new THREE.Mesh(crownGeo, new THREE.MeshLambertMaterial({ color: 0x527a3a }));
+      c.position.set(p[0], 2.6, p[1]); c.scale.setScalar(rnd(0.7, 1.1)); scene.add(c);
+    }
+  }
+
+  /* ---------- ОСТАНОВКИ, СВЕТОФОРЫ, ЗЕБРЫ, ЗНАКИ ---------- */
+  function streetFurniture() {
+    const poleMat = new THREE.MeshLambertMaterial({ color: 0x54595e });
+    const stops = [[-8, 58], [36, 58], [-8, -36], [110, 66]];
+    for (const st of stops) {
+      box(0.24, 3, 0.24, 0x54595e, st[0] - 3, 1.5, st[1]);
+      box(0.24, 3, 0.24, 0x54595e, st[0] + 3, 1.5, st[1]);
+      box(7, 0.22, 2.2, 0x2d6fd6, st[0], 3.1, st[1]);
+      box(5.6, 0.14, 0.6, 0xb08050, st[0], 0.75, st[1] - 0.6);
+      label('АВТОБУС', st[0], 4, st[1], '#bfe0ff');
+    }
+    const lights = [[-30, 15], [15, 15], [15, 60], [60, 60], [60, 15], [-30, 60]];
+    for (const p of lights) {
+      box(0.22, 5, 0.22, 0x54595e, p[0] + 6.4, 2.5, p[1] + 6.4);
+      box(0.7, 1.9, 0.5, 0x2a2e33, p[0] + 6.4, 5.6, p[1] + 6.4);
+      box(0.4, 0.4, 0.1, 0xff4444, p[0] + 6.4, 6.15, p[1] + 6.68);
+      box(0.4, 0.4, 0.1, 0xffd83d, p[0] + 6.4, 5.6, p[1] + 6.68);
+      box(0.4, 0.4, 0.1, 0x44dd66, p[0] + 6.4, 5.05, p[1] + 6.68);
+    }
+    const zebraMat = new THREE.MeshBasicMaterial({ color: 0xe8e8e0 });
+    for (const gx of [-30, 15, 60]) {
+      for (let k = -3; k <= 3; k++) {
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 5.5), zebraMat);
+        m.rotation.x = -Math.PI / 2;
+        m.position.set(gx + k * 1.7, 0.07, 15 - 7.2);
+        scene.add(m);
+        const m2 = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 5.5), zebraMat);
+        m2.rotation.x = -Math.PI / 2;
+        m2.position.set(gx + k * 1.7, 0.07, 60 - 7.2);
+        scene.add(m2);
+      }
+    }
+    const signs = [[22, 30, '⚠'], [-40, 10, '⛔'], [95, 20, '⚠'], [-90, -70, '🌀']];
+    for (const sg of signs) {
+      box(0.16, 3, 0.16, 0x9aa4ac, sg[0], 1.5, sg[1]);
+      const c = document.createElement('canvas'); c.width = 128; c.height = 128;
+      const g2 = c.getContext('2d');
+      try {
+        g2.fillStyle = '#ffffff'; g2.fillRect(0, 0, 128, 128);
+        g2.strokeStyle = '#d6212a'; g2.lineWidth = 12; g2.strokeRect(6, 6, 116, 116);
+        g2.font = 'bold 72px Arial'; g2.textAlign = 'center'; g2.fillStyle = '#222';
+        g2.fillText(sg[2], 64, 92);
+      } catch (e) {}
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true }));
+      sp.scale.set(1.6, 1.6, 1); sp.position.set(sg[0], 3.6, sg[1]);
+      scene.add(sp);
+    }
+  }
+
+  /* ---------- МАШИНЫ: стёкла, фары, стопы, салон ---------- */
+  const glassMat = new THREE.MeshLambertMaterial({ color: 0x9fdcff, transparent: true, opacity: 0.45 });
+  const tailMat = new THREE.MeshBasicMaterial({ color: 0xff3333 });
+  function upgradeCar(car) {
+    if (car.tank || car.v9done) return;
+    car.v9done = true;
+    const g = car.g;
+    const cab = g.children.find(c => c.geometry && c.geometry.type === 'BoxGeometry' &&
+      Math.abs(c.position.y - 1.1) < 0.1 && c.geometry.parameters.width < 2);
+    if (cab) cab.material = glassMat;
+    const hull = g.children.find(c => c.geometry && c.geometry.type === 'BoxGeometry' &&
+      Math.abs(c.position.y - 0.55) < 0.15 && c.geometry.parameters.width > 2);
+    if (hull) {
+      const seatMat = new THREE.MeshLambertMaterial({ color: 0x33281e });
+      box(0.55, 0.5, 0.3, 0x33281e, -0.45, 1.05, -0.6, g).material = seatMat;
+      box(0.55, 0.5, 0.3, 0x33281e, 0.45, 1.05, -0.6, g).material = seatMat;
+      const dash = box(1.6, 0.16, 0.3, 0x1a1a1a, 0, 1.02, 0.72, g);
+      dash.material = new THREE.MeshLambertMaterial({ color: 0x1a1a1a });
+    }
+    box(0.3, 0.16, 0.1, 0xfff096, -0.75, 0.62, 2.34, g);
+    box(0.3, 0.16, 0.1, 0xfff096, 0.75, 0.62, 2.34, g);
+    box(0.32, 0.16, 0.1, 0xff3333, -0.78, 0.62, -2.34, g).material = tailMat;
+    box(0.32, 0.16, 0.1, 0xff3333, 0.78, 0.62, -2.34, g).material = tailMat;
+    box(0.06, 0.5, 1.7, 0x111418, -1.11, 0.68, 0.2, g);
+    box(0.06, 0.5, 1.7, 0x111418, 1.11, 0.68, 0.2, g);
+  }
+
+  /* ---------- КОНВЕРТАЦИЯ СТАРЫХ ПЛОСКИХ ВЫВЕСОК В СПРАЙТЫ ---------- */
+  function convertOldLabels() {
+    let n = 0;
+    for (const o of scene.children.slice()) {
+      if (o.geometry && o.geometry.type === 'PlaneGeometry' &&
+          o.geometry.parameters && o.geometry.parameters.width === 9 &&
+          o.material && o.material.map) {
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+          map: o.material.map, transparent: true, depthTest: true }));
+        sp.scale.set(7.5, 1.9, 1);
+        sp.position.copy(o.position);
+        scene.add(sp);
+        scene.remove(o);
+        n++;
+      }
+    }
+    return n;
+  }
+
+  /* ---------- ПЕРЕСБОРКА ПЕППЫ НА МЕСТЕ (binding playerMesh не трогаем) ---------- */
+  function rebuildPlayerPeppa() {
+    while (playerMesh.children.length) playerMesh.remove(playerMesh.children[0]);
+    playerMesh.rotation.set(0, 0, 0);
+    playerMesh.position.set(0, 0, 0);
+    buildPeppaParts(playerMesh);
+  }
+
+  /* ---------- ИНИЦИАЛИЗАЦИЯ V9 ---------- */
+  function init() {
+    const nLabels = convertOldLabels();
+    decorateBuildings();
+    decorateVillage();
+    plantTrees();
+    streetFurniture();
+    for (const car of cars) upgradeCar(car);
+    const _makeCar = makeCar;
+    makeCar = function (pos, colorBody, name, fast, tank) {
+      const car = _makeCar(pos, colorBody, name, fast, tank);
+      upgradeCar(car);
+      return car;
+    };
+    rebuildPlayerPeppa();
+    return nLabels;
+  }
+  init();
+
+  return { anim: animPeppa, cameraFix, upgradeCar, makePeppa: buildPeppa };
+})();
+window.V9VIS = V9VIS;
+
+
 /* ======= ЭКСПОРТ ДЛЯ ТЕСТОВ / onclick ======= */
 window.buyItem = buyItem; window.buyAmmoInShop = buyAmmoInShop;
 window.startWork = startWork; window.scanItem = scanItem; window.closeOverlay = closeOverlay;
@@ -3194,7 +3596,7 @@ window.openSide = openSide; window.closeSide = closeSide; window.openSettings = 
 window.toggleFP = toggleFP; window.newGame = newGame; window.exitToMenu = exitToMenu;
 window.upgGunInShop = upgGunInShop;
 window.startGame = startGame; window.openGunshop = openGunshop; window.buyGun = buyGun;
-window.__game = { state, cars, cops, V8, action, TRAFFIC, PEDES, player, camera, startGame, toggleFP, openGunshop, buyGun, openTuning, payTune, scrapCar, openPhone, wellEvent, openFightMenu, startFight, helpMom, subBlast, applyCheat, callCar, Snd, RADIO, playerMesh, goose, toggleSound, cycleRadio };
+window.__game = { state, cars, cops, V8, V9VIS, scene, solids, action, TRAFFIC, PEDES, player, camera, startGame, toggleFP, openGunshop, buyGun, openTuning, payTune, scrapCar, openPhone, wellEvent, openFightMenu, startFight, helpMom, subBlast, applyCheat, callCar, Snd, RADIO, playerMesh, goose, toggleSound, cycleRadio };
 </script>
 </body>
 </html>
