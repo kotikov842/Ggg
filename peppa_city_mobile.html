@@ -1,0 +1,831 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>ПЕППА-СИТИ 3D</title>
+<style>
+  html,body{margin:0;padding:0;overflow:hidden;background:#6eaaff;height:100%;
+    font-family:Arial,sans-serif;touch-action:none;-webkit-user-select:none;user-select:none}
+  canvas{display:block}
+  #hud{position:fixed;top:calc(6px + env(safe-area-inset-top));left:8px;color:#fff;
+    font-size:13px;font-weight:bold;text-shadow:0 1px 2px #000;pointer-events:none;z-index:10;line-height:1.45}
+  #hud .money{color:#ffd83d}#hud .hp{color:#ff9a3d}#hud .stars{color:#ff4040}
+  #hint{position:fixed;left:8px;bottom:calc(170px + env(safe-area-inset-bottom));color:#fff;font-size:13px;
+    text-shadow:0 1px 2px #000;pointer-events:none;z-index:10;max-width:55%}
+  #toasts{position:fixed;top:20%;left:50%;transform:translateX(-50%);z-index:20;pointer-events:none;text-align:center;width:100%}
+  .toast{background:rgba(0,0,0,.65);color:#ffd83d;font-size:15px;font-weight:bold;padding:8px 14px;
+    border-radius:10px;margin:4px auto;width:max-content;max-width:80vw;animation:tst 2.6s forwards}
+  @keyframes tst{0%{opacity:0;transform:scale(.7)}12%{opacity:1;transform:scale(1)}80%{opacity:1}100%{opacity:0}}
+  #stick{position:fixed;left:14px;bottom:calc(20px + env(safe-area-inset-bottom));width:130px;height:130px;
+    border-radius:50%;background:rgba(255,255,255,.14);border:2px solid rgba(255,255,255,.35);z-index:15}
+  #knob{position:absolute;left:41px;top:41px;width:48px;height:48px;border-radius:50%;
+    background:rgba(255,255,255,.55);box-shadow:0 2px 6px rgba(0,0,0,.4)}
+  .btn{position:fixed;border-radius:50%;background:rgba(0,0,0,.45);border:2px solid rgba(255,255,255,.5);
+    color:#fff;font-weight:bold;display:flex;align-items:center;justify-content:center;text-align:center;
+    z-index:15;text-shadow:0 1px 2px #000;font-size:13px;line-height:1.1}
+  .btn:active{background:rgba(255,216,61,.55)}
+  #bFire{right:16px;bottom:calc(96px + env(safe-area-inset-bottom));width:84px;height:84px;font-size:30px}
+  #bJump{right:112px;bottom:calc(26px + env(safe-area-inset-bottom));width:64px;height:64px;font-size:26px}
+  #bGun{right:16px;bottom:calc(196px + env(safe-area-inset-bottom));width:64px;height:64px;font-size:24px}
+  #bAct{right:112px;bottom:calc(112px + env(safe-area-inset-bottom));width:64px;height:64px;font-size:20px}
+  #bEat{right:16px;bottom:calc(276px + env(safe-area-inset-bottom));width:56px;height:56px;font-size:24px}
+  #bBroom{right:84px;bottom:calc(276px + env(safe-area-inset-bottom));width:56px;height:56px;font-size:24px}
+  .hidden{display:none!important}
+  #overlay{position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:25;display:flex;align-items:center;
+    justify-content:center;padding:12px}
+  #panel{background:#fff;border-radius:14px;padding:14px 16px;max-width:340px;width:92%;max-height:86vh;
+    overflow:auto;color:#222;box-shadow:0 8px 30px rgba(0,0,0,.6)}
+  #panel h2{margin:0 0 8px;font-size:19px;color:#d6212a}
+  #panel .row{display:flex;justify-content:space-between;align-items:center;padding:7px 4px;
+    border-bottom:1px solid #eee;font-size:14px;gap:8px}
+  #panel button{border:0;border-radius:8px;background:#d6212a;color:#fff;font-weight:bold;
+    padding:7px 12px;font-size:13px;margin-left:4px}
+  #panel button.work{background:#1d7a3e}
+  #panel button.close{background:#555;width:100%;padding:10px;margin-top:10px;font-size:15px}
+  #panel .witems{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+  #panel .witems button{background:#2d6fd6}
+  #over{position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:30;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;color:#fff;text-align:center;padding:20px}
+  #over h1{color:#ff5555}#over button{font-size:20px;padding:12px 26px;border-radius:12px;border:0;
+    background:#ffd83d;font-weight:bold;margin-top:14px}
+</style>
+</head>
+<body>
+<div id="hud"></div>
+<div id="hint"></div>
+<div id="toasts"></div>
+<div id="stick"><div id="knob"></div></div>
+<div class="btn" id="bFire">🔫</div>
+<div class="btn" id="bGun">🔄</div>
+<div class="btn" id="bAct">🚗</div>
+<div class="btn" id="bJump">🏃</div>
+<div class="btn" id="bEat">🥣</div>
+<div class="btn" id="bBroom">🧹</div>
+<div id="overlay" class="hidden"><div id="panel"></div></div>
+<div id="over" class="hidden"><h1>ПЕППУ ПОЙМАЛИ!</h1><p id="overText">Полиция увезла Пеппу в изолятор... но свинки не сдаются!</p><button onclick="location.reload()">Заново</button></div>
+
+<script src="three.min.js"></script>
+<script>window.THREE || document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"><\/script>');</script>
+<script>
+'use strict';
+/* ============ ПЕППА-СИТИ 3D: СТИМУЛЯТОР ЖИЗНИ ============ */
+const WORLD = 150, ROAD_W = 9;
+const state = {
+  money: 50, hp: 100, hunger: 100, wanted: 0, gun: 0,
+  ammo: [12, 4, 30, 2],
+  broom: 1, buckwheat: 0, condensed: 0, egg: 0,
+  driving: null, robbing: null, alive: true,
+  fight: null, fightCd: 0, salaryT: 20, workCd: 0, eggCd: 0,
+  speedBoostT: 0,
+};
+const GUNS = [
+  { name: 'Пистолет', dmg: 34, cd: 0.28, spread: 0.004, pellets: 1, ammoPer: 12 },
+  { name: 'АК-47',    dmg: 20, cd: 0.12, spread: 0.02,  pellets: 1, ammoPer: 30 },
+  { name: 'Дробовик', dmg: 14, cd: 0.85, spread: 0.035, pellets: 5, ammoPer: 6 },
+  { name: 'RPG',      dmg: 120, cd: 1.6, spread: 0,     pellets: 1, ammoPer: 2, boom: 12 },
+];
+const SHOPS = [
+  { p: new THREE.Vector3(7, 0, -30),  reward: 500,  label: 'магазин',  cd: 20, color: 0x4682dc, w: 10, d: 5 },
+  { p: new THREE.Vector3(-7, 0, 30),  reward: 500,  label: 'магазин',  cd: 20, color: 0x4682dc, w: 10, d: 5 },
+  { p: new THREE.Vector3(30, 0, 7),   reward: 1500, label: 'ювелирку', cd: 45, color: 0xc8aa28, w: 5,  d: 10 },
+  { p: new THREE.Vector3(-30, 0, -7), reward: 1500, label: 'ювелирку', cd: 45, color: 0xc8aa28, w: 5,  d: 10 },
+];
+SHOPS.forEach(s => s.cool = 0);
+const PYAT = new THREE.Vector3(-22, 0, 52);
+const MAGNIT = new THREE.Vector3(22, 0, 52);
+const FACTORY = new THREE.Vector3(60, 0, 60);
+const MILITARY = new THREE.Vector3(105, 0, 105);
+const VILLAGE = new THREE.Vector3(-100, 0, -100);
+const GUNSHOP = new THREE.Vector3(7, 0, 30);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x6eaaff);
+scene.fog = new THREE.Fog(0x6eaaff, 150, 420);
+const camera = new THREE.PerspectiveCamera(80, innerWidth / innerHeight, 0.1, 600);
+const renderer = new THREE.WebGLRenderer({ antialias: false });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.7));
+document.body.appendChild(renderer.domElement);
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+scene.add(new THREE.AmbientLight(0xffffff, 0.65));
+const sun = new THREE.DirectionalLight(0xfff2cc, 0.9);
+sun.position.set(80, 120, 60); scene.add(sun);
+
+function box(w, h, d, c, x, y, z, parent) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d),
+    new THREE.MeshLambertMaterial({ color: c }));
+  m.position.set(x, y, z);
+  (parent || scene).add(m);
+  return m;
+}
+function label(text, x, y, z, color, bg) {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = bg || 'rgba(0,0,0,0.75)'; g.fillRect(0, 0, 512, 128);
+  g.font = 'bold 60px Arial'; g.fillStyle = color || '#fff';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(text, 256, 68);
+  const t = new THREE.CanvasTexture(c);
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(9, 2.25),
+    new THREE.MeshBasicMaterial({ map: t, transparent: true, side: THREE.DoubleSide }));
+  m.position.set(x, y, z); scene.add(m);
+  return m;
+}
+function billboard(text, x, z, color, bg) {
+  box(0.5, 6, 0.5, 0x8a6f52, x, 3, z);
+  label(text, x, 7.5, z, color, bg);
+}
+
+box(WORLD * 2.3, 0.1, WORLD * 2.3, 0x60a84a, 0, -0.05, 0);
+const solids = [];
+function addBuilding(x, z, w, d, h, c) {
+  box(w, h, d, c, x, h / 2, z);
+  solids.push({ x, z, hx: w / 2, hz: d / 2 });
+}
+const grid = [-135, -90, -45, 0, 45, 90, 135];
+for (const i of grid) {
+  box(WORLD * 2, 0.06, ROAD_W, 0x34343a, 0, 0.03, i);
+  box(ROAD_W, 0.06, WORLD * 2, 0x34343a, i, 0.03, 0);
+}
+for (const gx of [-120, -75, -60, 75, 120])
+  for (const gz of [-120, -75, -30, 90, 120])
+    addBuilding(gx + (Math.random() * 8 - 4), gz + (Math.random() * 8 - 4),
+      8 + Math.random() * 6, 8 + Math.random() * 6, 9 + Math.random() * 15,
+      new THREE.Color().setHSL(Math.random(), 0.35, 0.6).getHex());
+
+for (const s of SHOPS) addBuilding(s.p.x, s.p.z, s.w, s.d, 6, s.color);
+label('МАГАЗИН', 7, 4.2, -24.4, '#9fd0ff');
+label('МАГАЗИН', -7, 4.2, 24.4, '#9fd0ff');
+label('ЮВЕЛИРКА', 33.6, 4.2, 7, '#ffe27a');
+label('ЮВЕЛИРКА', -33.6, 4.2, -7, '#ffe27a');
+
+addBuilding(PYAT.x, PYAT.z, 14, 8, 5, 0xd6212a);
+label('Пятёрочка', PYAT.x, 3.8, PYAT.z + 4.2, '#fff', '#d6212a');
+addBuilding(MAGNIT.x, MAGNIT.z, 14, 8, 5, 0x1d7a3e);
+label('Магнит', MAGNIT.x, 3.8, MAGNIT.z + 4.2, '#fff', '#1d7a3e');
+addBuilding(GUNSHOP.x, GUNSHOP.z, 10, 5, 6, 0x282830);
+label('ОРУЖЕЙКА', GUNSHOP.x, 4.2, 27.4, '#ff9a9a');
+
+(function azs() {
+  addBuilding(60, -22, 12, 8, 4.5, 0xd6212a);
+  label('ЛУКОЙЛ', 60, 3.5, -17.8, '#fff', '#d6212a');
+  for (const dx of [-8, 8]) box(0.6, 5, 0.6, 0xcccccc, 60 + dx, 2.5, -14);
+  box(20, 0.5, 8, 0xeeeeee, 60, 5.2, -14);
+  billboard('Бензин по цене сырка', 72, -22, '#ffd83d');
+})();
+
+(function garages() {
+  for (let i = 0; i < 6; i++)
+    addBuilding(-96 + i * 7, 30, 6, 5, 3, [0x3a6ea5, 0x7a4b3a, 0x4b7a3a, 0x8a8a3a, 0x6a3a7a, 0x3a7a7a][i]);
+  label('Гаражи «У Дяди Вовы»', -89, 4.5, 34, '#baf');
+  billboard('Вжух!', -75, 38, '#0f0');
+})();
+
+(function village() {
+  const V = VILLAGE;
+  label('ДЕРЕВНЯ ПЯТКИНО', V.x, 6, V.z + 26, '#fff', '#7a5230');
+  box(40, 0.08, 6, 0x9a7a52, V.x, 0.04, V.z);
+  const izbaColors = [0x8b5a2b, 0x7a4f26, 0x96652f];
+  for (let i = 0; i < 6; i++) {
+    const x = V.x - 15 + i * 13;
+    const z = V.z + (i % 2 ? 12 : -12);
+    addBuilding(x, z, 8, 6, 4, izbaColors[i % 3]);
+    box(9, 0.4, 7, 0x5a3a1a, x, 4.4, z);
+    box(1, 1.6, 0.2, 0x2b1d10, x, 1.6, z + 3.05);
+    box(1.2, 1.2, 0.2, 0x9fdcff, x + 2, 2.2, z + 3.05);
+  }
+  addBuilding(V.x + 5, V.z + 3, 4, 4, 3.5, 0x6a6a72);
+  box(3.4, 0.3, 3.4, 0x5a3a1a, V.x + 5, 3.7, V.z + 3);
+  label('Колодец счастья', V.x + 5, 5, V.z + 5.4, '#9fd0ff');
+  box(20, 1.4, 0.4, 0x9a7a52, V.x, 0.7, V.z + 19);
+  box(0.4, 1.4, 20, 0x9a7a52, V.x - 10, 0.7, V.z + 10);
+  billboard('Здесь был Васян', V.x + 18, V.z - 8, '#ff9');
+  billboard('Сырок стоит 32 рубля!', -22, 66, '#ffd83d', '#d6212a');
+  billboard('Пеппа — легенда', 30, -66, '#f9f');
+})();
+
+(function factory() {
+  const g = new THREE.Group(); g.position.copy(FACTORY); scene.add(g);
+  box(26, 9, 14, 0x8a6f52, 0, 4.5, 0, g);
+  box(4, 16, 4, 0x7a5f42, -8, 8, -4, g);
+  box(4, 13, 4, 0x7a5f42, -2, 6.5, -4, g);
+  box(6, 6, 2, 0x333333, 0, 3, 7.2, g);
+  solids.push({ x: FACTORY.x, z: FACTORY.z, hx: 13, hz: 7 });
+  label('ГРЕЧНЕВЫЙ ЗАВОД', FACTORY.x, 11.5, FACTORY.z + 7.4, '#ffd83d');
+})();
+(function military() {
+  addBuilding(MILITARY.x, MILITARY.z, 20, 12, 7, 0x4a5a3a);
+  label('ВОЕННАЯ ЧАСТЬ №007', MILITARY.x, 5.5, MILITARY.z + 6.4, '#fff', '#3a4a2a');
+  billboard('Вход по метле', MILITARY.x - 14, MILITARY.z, '#ffd83d');
+})();
+
+function peppaMesh(parent) {
+  const g = new THREE.Group();
+  box(0.9, 1.0, 0.6, 0xe13c46, 0, 0.9, 0, g);
+  box(0.75, 0.75, 0.6, 0xfa96b4, 0, 1.75, 0.05, g);
+  box(0.3, 0.25, 0.35, 0xff7896, 0, 1.7, 0.42, g);
+  box(0.35, 0.5, 0.1, 0xfa96b4, 0.28, 1.15, 0.05, g);
+  box(0.35, 0.5, 0.1, 0xfa96b4, -0.28, 1.15, 0.05, g);
+  box(0.6, 0.5, 0.5, 0xfa96b4, 0, 0.25, 0, g);
+  parent.add(g);
+  return g;
+}
+function bubaMesh(parent) {
+  const g = new THREE.Group();
+  box(1.0, 1.1, 0.7, 0x466edc, 0, 0.9, 0, g);
+  box(0.8, 0.8, 0.7, 0x5a82eb, 0, 1.85, 0, g);
+  box(0.25, 0.4, 0.25, 0x5a82eb, 0.3, 2.1, 0.05, g);
+  box(0.25, 0.4, 0.25, 0x5a82eb, -0.3, 2.1, 0.05, g);
+  box(0.5, 0.12, 0.05, 0xffffff, 0, 1.9, 0.36, g);
+  box(0.1, 0.12, 0.04, 0x000000, 0.14, 1.9, 0.37, g);
+  box(0.1, 0.12, 0.04, 0x000000, -0.14, 1.9, 0.37, g);
+  parent.add(g);
+  return g;
+}
+function momMesh(colorDress) {
+  const g = new THREE.Group();
+  box(1.1, 1.2, 0.7, colorDress, 0, 0.95, 0, g);
+  box(0.7, 0.7, 0.65, 0xfa96b4, 0, 1.95, 0, g);
+  box(0.3, 0.22, 0.3, 0xff7896, 0, 1.9, 0.4, g);
+  box(0.2, 0.7, 0.2, 0xfa96b4, 0.75, 1.15, 0, g);
+  box(0.2, 0.7, 0.2, 0xfa96b4, -0.75, 1.15, 0, g);
+  return g;
+}
+
+const player = new THREE.Group(); scene.add(player);
+player.position.set(0, 0, 12);
+peppaMesh(player);
+
+const BUBA = new THREE.Group(); scene.add(BUBA);
+BUBA.position.set(-20, 0, 40);
+bubaMesh(BUBA);
+const bubaHit = box(1.4, 2.3, 1.2, 0xff0000, 0, 1.15, 0, BUBA);
+bubaHit.visible = false;
+bubaHit.userData.root = { type: 'buba' };
+const buba = { alive: true, hp: 100, respawn: 0 };
+
+const MOM = new THREE.Group(); MOM.position.set(FACTORY.x + 10, 0, FACTORY.z + 10); scene.add(MOM);
+MOM.add(momMesh(0xc23bb0));
+const MOM_RIVAL = new THREE.Group(); MOM_RIVAL.position.set(FACTORY.x + 14, 0, FACTORY.z + 13); scene.add(MOM_RIVAL);
+MOM_RIVAL.add(momMesh(0x2bb0a0));
+
+const chickens = [];
+for (let i = 0; i < 6; i++) {
+  const g = new THREE.Group(); scene.add(g);
+  box(0.5, 0.5, 0.7, 0xffffff, 0, 0.35, 0, g);
+  box(0.3, 0.3, 0.3, 0xffffff, 0, 0.7, 0.3, g);
+  box(0.12, 0.12, 0.12, 0xd6212a, 0, 0.9, 0.3, g);
+  g.position.set(VILLAGE.x + Math.random() * 24 - 12, 0, VILLAGE.z + Math.random() * 20 - 10);
+  chickens.push({ g, t: Math.random() * 4 });
+}
+
+const cars = [];
+function makeCar(pos, colorBody, name, fast, tank) {
+  const g = new THREE.Group(); g.position.copy(pos); scene.add(g);
+  if (tank) {
+    box(3.4, 1.0, 6.2, 0x4a5a2a, 0, 0.9, 0, g);
+    for (const wx of [-1.7, 1.7])
+      box(0.8, 0.8, 6.4, 0x2a2a20, wx, 0.45, 0, g);
+    const turret = new THREE.Group(); turret.position.set(0, 1.7, -0.3); g.add(turret);
+    box(2.0, 0.8, 2.6, 0x3e4d24, 0, 0, 0, turret);
+    box(0.25, 0.25, 4.2, 0x2a2a20, 0, 0.1, 2.8, turret);
+    cars.push({ g, turret, name, speed: 0, max: 12, tank: true, fireCd: 0 });
+  } else {
+    box(2.2, 0.7, 4.6, colorBody, 0, 0.55, 0, g);
+    box(1.8, 0.55, 2.2, 0x1e283c, 0, 1.1, -0.3, g);
+    for (const wx of [-0.95, 0.95]) for (const wz of [-1.5, 1.5])
+      box(0.3, 0.5, 0.9, 0x141414, wx, 0.25, wz, g);
+    box(1.8, 0.25, 0.1, 0xfff096, 0, 0.6, 2.32, g);
+    cars.push({ g, name, speed: 0, max: fast ? 34 : 18, tank: false, fireCd: 0 });
+  }
+  return cars[cars.length - 1];
+}
+makeCar(new THREE.Vector3(8, 0, 8), 0xe6be1e, 'Такси', false);
+makeCar(new THREE.Vector3(-8, 0, -8), 0x3ca0dc, 'Седан', false);
+const LAMBO = makeCar(new THREE.Vector3(5, 0, -60), 0xdcaa14, 'Lamborghini', true);
+box(2.4, 0.06, 5, 0xffe65a, 5, 2.2, -60);
+makeCar(new THREE.Vector3(50, 0, 8), 0x2255cc, 'Приора', false);
+makeCar(new THREE.Vector3(VILLAGE.x - 20, 0, VILLAGE.z - 18), 0xd9c9a3, 'Жигули', false);
+makeCar(new THREE.Vector3(VILLAGE.x + 18, 0, VILLAGE.z - 14), 0x8f9a8f, 'Нива', false);
+const TANK = makeCar(new THREE.Vector3(MILITARY.x + 14, 0, MILITARY.z + 10), 0x4a5a2a, 'Танк', false, true);
+
+const cops = [];
+let copTimer = 0;
+function makeCop() {
+  const g = new THREE.Group();
+  const ang = Math.random() * Math.PI * 2;
+  g.position.set(player.position.x + Math.cos(ang) * 40, 0, player.position.z + Math.sin(ang) * 40);
+  scene.add(g);
+  box(0.8, 1.0, 0.5, 0x283cbe, 0, 0.9, 0, g);
+  box(0.6, 0.6, 0.55, 0xf0be96, 0, 1.7, 0, g);
+  box(0.7, 0.15, 0.6, 0x1e2878, 0, 2.05, 0, g);
+  const hit = box(1.2, 2.2, 1.2, 0xff0000, 0, 1.1, 0, g);
+  hit.visible = false;
+  const cop = { type: 'cop', g, hp: 60, hit };
+  hit.userData.root = cop;
+  cops.push(cop);
+}
+
+const tracers = [], shells = [], booms = [];
+const raycaster = new THREE.Raycaster();
+function explode(pos, radius) {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 10),
+    new THREE.MeshBasicMaterial({ color: 0xff8822, transparent: true, opacity: 0.9 }));
+  m.position.copy(pos); scene.add(m);
+  booms.push({ m, t: 0.5, max: radius });
+  for (const c of [...cops]) {
+    if (c.g.position.distanceTo(pos) < radius) {
+      scene.remove(c.g); cops.splice(cops.indexOf(c), 1);
+      state.money += 100; toast('+100$ за мента');
+    }
+  }
+  if (buba.alive && BUBA.position.distanceTo(pos) < radius) killBuba();
+  updateHUD();
+}
+function shoot() {
+  if (!state.alive) return;
+  if (state.driving) { fireShell(); return; }
+  if (state.ammo[state.gun] <= 0) return;
+  const gun = GUNS[state.gun];
+  state.ammo[state.gun]--;
+  updateHUD();
+  const targets = [];
+  if (buba.alive) targets.push(bubaHit);
+  for (const c of cops) targets.push(c.hit);
+  for (let i = 0; i < gun.pellets; i++) {
+    const dir = new THREE.Vector3();
+    camera.getWorldDirection(dir);
+    dir.x += (Math.random() - 0.5) * gun.spread * 2;
+    dir.y += (Math.random() - 0.5) * gun.spread * 2;
+    dir.normalize();
+    raycaster.set(camera.position.clone(), dir);
+    raycaster.far = 120;
+    const hits = raycaster.intersectObjects(targets, false);
+    let end = camera.position.clone().addScaledVector(dir, 120);
+    if (hits.length) {
+      end = hits[0].point.clone();
+      const t = hits[0].object.userData.root;
+      if (t.type === 'cop') {
+        t.hp -= gun.dmg;
+        if (t.hp <= 0) {
+          scene.remove(t.g); cops.splice(cops.indexOf(t), 1);
+          state.money += 100; updateHUD(); toast('+100$ за мента');
+        }
+      } else {
+        buba.hp -= gun.dmg;
+        if (buba.hp <= 0) killBuba();
+      }
+    }
+    const geo = new THREE.BufferGeometry().setFromPoints([camera.position.clone(), end]);
+    const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0xffe100 }));
+    scene.add(line); tracers.push({ line, t: 0.08 });
+  }
+  if (gun.boom) explode(camera.position.clone().addScaledVector(camera.getWorldDirection(new THREE.Vector3()), 8), gun.boom);
+}
+function fireShell() {
+  const car = state.driving;
+  if (!car.tank || car.fireCd > 0) return;
+  car.fireCd = 2;
+  const dir = new THREE.Vector3(Math.sin(yaw), -Math.sin(pitch) * 0.5, Math.cos(yaw)).normalize();
+  const m = new THREE.Mesh(new THREE.SphereGeometry(0.35, 8, 8),
+    new THREE.MeshBasicMaterial({ color: 0x222222 }));
+  m.position.copy(car.g.position).add(new THREE.Vector3(0, 2.2, 0)).addScaledVector(dir, 3.5);
+  scene.add(m);
+  shells.push({ m, dir, t: 4 });
+}
+function killBuba() {
+  buba.alive = false; buba.respawn = 20;
+  BUBA.visible = false;
+  state.money += 250; state.condensed += 1;
+  toast('Буба побеждён! +250$ и сгущёнка (Спущенка)');
+  updateHUD();
+}
+
+const keys = {};
+addEventListener('keydown', e => keys[e.code] = true);
+addEventListener('keyup', e => keys[e.code] = false);
+let yaw = Math.PI, pitch = -0.25;
+
+const stick = document.getElementById('stick'), knob = document.getElementById('knob');
+let moveVec = { x: 0, y: 0 }, stickId = null, lookId = null, lookLast = null, touchSprint = false;
+const stickCenter = () => {
+  const r = stick.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2, rad: r.width / 2 };
+};
+function setKnob(dx, dy) {
+  knob.style.left = (41 + dx) + 'px'; knob.style.top = (41 + dy) + 'px';
+}
+addEventListener('touchstart', e => {
+  for (const t of e.changedTouches) {
+    const el = document.elementFromPoint(t.clientX, t.clientY);
+    if (el && (el.closest('.btn') || el.closest('#stick') || el.closest('#overlay'))) continue;
+    if (stickId === null && t.clientX < innerWidth * 0.45 && t.clientY > innerHeight * 0.4) {
+      stickId = t.identifier;
+    } else if (lookId === null) {
+      lookId = t.identifier; lookLast = { x: t.clientX, y: t.clientY };
+    }
+  }
+}, { passive: true });
+addEventListener('touchmove', e => {
+  for (const t of e.changedTouches) {
+    if (t.identifier === stickId) {
+      const c = stickCenter();
+      let dx = t.clientX - c.x, dy = t.clientY - c.y;
+      const d = Math.hypot(dx, dy), max = c.rad;
+      if (d > max) { dx *= max / d; dy *= max / d; }
+      moveVec = { x: dx / max, y: dy / max };
+      setKnob(dx, dy);
+    } else if (t.identifier === lookId) {
+      yaw -= (t.clientX - lookLast.x) * 0.006;
+      pitch = Math.max(-1.2, Math.min(0.5, pitch - (t.clientY - lookLast.y) * 0.006));
+      lookLast = { x: t.clientX, y: t.clientY };
+    }
+  }
+}, { passive: true });
+function touchEnd(e) {
+  for (const t of e.changedTouches) {
+    if (t.identifier === stickId) { stickId = null; moveVec = { x: 0, y: 0 }; setKnob(0, 0); }
+    if (t.identifier === lookId) lookId = null;
+  }
+}
+addEventListener('touchend', touchEnd);
+addEventListener('touchcancel', touchEnd);
+
+const bFire = document.getElementById('bFire');
+let firing = false;
+bFire.addEventListener('touchstart', e => { e.preventDefault(); firing = true; shoot(); });
+bFire.addEventListener('touchend', () => firing = false);
+bFire.addEventListener('mousedown', () => firing = true);
+bFire.addEventListener('mouseup', () => firing = false);
+
+document.getElementById('bGun').addEventListener('touchstart', e => {
+  e.preventDefault(); cycleGun();
+});
+document.getElementById('bJump').addEventListener('touchstart', e => { e.preventDefault(); touchSprint = true; });
+document.getElementById('bJump').addEventListener('touchend', () => touchSprint = false);
+const bAct = document.getElementById('bAct');
+bAct.addEventListener('touchstart', e => { e.preventDefault(); action(); });
+bAct.addEventListener('mousedown', action);
+const bEat = document.getElementById('bEat');
+bEat.addEventListener('touchstart', e => { e.preventDefault(); eat(); });
+bEat.addEventListener('mousedown', eat);
+const bBroom = document.getElementById('bBroom');
+bBroom.addEventListener('touchstart', e => { e.preventDefault(); bribe(); });
+bBroom.addEventListener('mousedown', bribe);
+
+function cycleGun() {
+  state.gun = (state.gun + 1) % GUNS.length;
+  updateHUD();
+}
+
+const overlay = document.getElementById('overlay'), panel = document.getElementById('panel');
+function closeOverlay() { overlay.classList.add('hidden'); }
+overlay.addEventListener('click', e => { if (e.target === overlay) closeOverlay(); });
+
+const FOODS = [
+  { id: 'buckwheat', name: '🥣 Гречка', price: 50, desc: '+30 HP' },
+  { id: 'condensed', name: '🥫 Сгущёнка (Спущенка)', price: 80, desc: '+50 HP' },
+  { id: 'dozen', name: '🍜 Доширак', price: 30, desc: 'лечит +15 HP сразу' },
+  { id: 'egg', name: '🥚 Яички', price: 40, desc: '+8 HP' },
+  { id: 'energy', name: '⚡ Энергик', price: 60, desc: 'скорость x1.5 на 30 сек' },
+];
+function openShop(storeName) {
+  panel.innerHTML = '<h2>' + storeName + '</h2>' +
+    '<div class="row"><span>💰 У тебя: $' + state.money + '</span><span>🧹 ' + state.broom + '</span></div>' +
+    FOODS.map((f, i) => '<div class="row"><span>' + f.name + ' <small>(' + f.desc + ')</small></span>' +
+      '<button onclick="buyItem(' + i + ')">$' + f.price + '</button></div>').join('') +
+    '<div class="row"><span>🔫 Патроны (все пушки)</span>' +
+    '<button onclick="buyAmmoInShop()">$120</button></div>' +
+    '<div class="row"><span>👷 Работа: смена (откат 45 сек)</span>' +
+    '<button class="work" onclick="startWork()">Работать</button></div>' +
+    '<button class="close" onclick="closeOverlay()">Закрыть</button>';
+  overlay.classList.remove('hidden');
+}
+function buyItem(i) {
+  const f = FOODS[i];
+  if (state.money < f.price) { toast('Не хватает денег! Иди грабь магазины 😈'); return; }
+  state.money -= f.price;
+  if (f.id === 'dozen') state.hp = Math.min(100, state.hp + 15);
+  else if (f.id === 'energy') state.speedBoostT = 30;
+  else state[f.id] += 1;
+  toast(f.name + ' куплено!');
+  updateHUD(); openShop('Пятёрочка');
+}
+function buyAmmoInShop() {
+  if (state.money < 120) { toast('Не хватает денег!'); return; }
+  state.money -= 120;
+  state.ammo = state.ammo.map((a, i) => a + GUNS[i].ammoPer);
+  toast('Патроны куплены!'); updateHUD();
+  openShop('Пятёрочка');
+}
+const WGOODS = ['Молоко', 'Доширак', 'Сырок', 'Пельмени', 'Колбаса', 'Чипсы', 'Кола', 'Хлеб'];
+function startWork() {
+  if (state.workCd > 0) { toast('Устал... Подожди ' + Math.ceil(state.workCd) + ' сек'); return; }
+  panel.innerHTML = '<h2>Смена в Пятёрочке</h2><p>Пробей все товары!</p>' +
+    '<div class="witems" id="witems">' +
+    WGOODS.map(g => '<button onclick="scanItem(this)">' + g + '</button>').join('') +
+    '</div><button class="close" onclick="closeOverlay()">Уволиться</button>';
+}
+let scanned = 0;
+function scanItem(btn) {
+  btn.remove(); scanned++;
+  state.money += 12; updateHUD();
+  if (scanned >= WGOODS.length) {
+    scanned = 0; state.money += 25; state.workCd = 45;
+    toast('Смена окончена! +$121 и уважение Пятёрочки');
+    updateHUD(); closeOverlay();
+  }
+}
+window.buyItem = buyItem; window.buyAmmoInShop = buyAmmoInShop;
+window.startWork = startWork; window.scanItem = scanItem; window.closeOverlay = closeOverlay;
+
+function action() {
+  if (!state.alive) return;
+  if (state.driving) {
+    const car = state.driving;
+    player.position.set(car.g.position.x + 3, 0, car.g.position.z);
+    car.speed = 0; state.driving = null;
+    return;
+  }
+  for (const car of cars)
+    if (car.g.position.distanceTo(player.position) < 4) { state.driving = car; return; }
+  if (PYAT.distanceTo(player.position) < 10) { openShop('Пятёрочка'); return; }
+  if (MAGNIT.distanceTo(player.position) < 10) { openShop('Магнит'); return; }
+  for (const s of SHOPS)
+    if (s.cool <= 0 && s.p.distanceTo(player.position) < 10) { state.robbing = { s, t: 0 }; return; }
+  if (state.fightCd <= 0 && MOM.position.distanceTo(player.position) < 18) startFight();
+}
+function eat() {
+  if (!state.alive) return;
+  if (state.condensed > 0) { state.condensed--; state.hp = Math.min(100, state.hp + 50); toast('Сгущёнка (Спущенка) съедена! +50 HP'); }
+  else if (state.buckwheat > 0) { state.buckwheat--; state.hp = Math.min(100, state.hp + 30); toast('Гречка съедена! +30 HP'); }
+  else if (state.egg > 0) { state.egg--; state.hp = Math.min(100, state.hp + 8); toast('Яичко съедено! +8 HP'); }
+  else { toast('Пусто! Закупись в Пятёрочке 🛒'); return; }
+  updateHUD();
+}
+function bribe() {
+  if (!state.alive) return;
+  if (state.wanted > 0 && state.broom >= 2) {
+    state.broom -= 2; state.wanted--;
+    toast('Дворники приняли взятку: ★-1');
+    updateHUD();
+  } else toast(state.wanted ? 'Нужно 2 метлы для взятки' : 'Ты не в розыске');
+}
+
+function startFight() {
+  state.fight = { t: 0 };
+  state.fightCd = 30;
+  toast('Мама дерётся за гречку! ⚔');
+}
+
+const hud = document.getElementById('hud'), hintEl = document.getElementById('hint');
+function toast(msg) {
+  const d = document.createElement('div');
+  d.className = 'toast'; d.textContent = msg;
+  document.getElementById('toasts').appendChild(d);
+  setTimeout(() => d.remove(), 2700);
+}
+function updateHUD() {
+  hud.innerHTML =
+    '<span class="money">💰 $' + state.money + '</span> · 🧹 ' + state.broom +
+    ' · 🥣 ' + state.buckwheat + ' · 🥫 ' + state.condensed + ' · 🥚 ' + state.egg + '<br>' +
+    '<span class="hp">❤️ ' + Math.max(0, Math.round(state.hp)) + '</span> · 🍔 ' + Math.round(state.hunger) + '%' +
+    ' <span class="stars">' + '★'.repeat(state.wanted) + '</span><br>' +
+    GUNS[state.gun].name + ' ' + state.ammo[state.gun];
+  bEat.classList.toggle('hidden', !(state.buckwheat || state.condensed || state.egg));
+  bBroom.classList.toggle('hidden', !(state.broom >= 2 || state.wanted > 0));
+}
+updateHUD();
+
+function currentHint() {
+  if (state.driving) return '🚗 ' + state.driving.name + (state.driving.tank ? ' — 🔫 стреляет снарядом!' : ' — джойстик: газ/руль');
+  for (const car of cars) if (car.g.position.distanceTo(player.position) < 4) return '🚗 Сесть в ' + car.name;
+  if (PYAT.distanceTo(player.position) < 10) return '🛒 Пятёрочка: закупка и работа';
+  if (MAGNIT.distanceTo(player.position) < 10) return '🛒 Магнит: закупка';
+  for (const s of SHOPS) if (s.cool <= 0 && s.p.distanceTo(player.position) < 10)
+    return '💰 Ограбить ' + s.label + ' (+' + s.reward + '$)';
+  if (state.fightCd <= 0 && MOM.position.distanceTo(player.position) < 18)
+    return '⚔ Мама дерётся за гречку на заводе!';
+  if (GUNSHOP.distanceTo(player.position) < 9 && state.money >= 100)
+    return '🔫 Оружейка: патроны за $100';
+  if (MILITARY.distanceTo(player.position) < 25) return '🎖 Танк уже заведён... почти';
+  return 'Деревня, город, завод и Буба ждут!';
+}
+
+function blocked(x, z, r) {
+  if (Math.abs(x) > WORLD || Math.abs(z) > WORLD) return true;
+  for (const b of solids) if (Math.abs(x - b.x) < b.hx + r && Math.abs(z - b.z) < b.hz + r) return true;
+  return false;
+}
+
+let shootCd = 0;
+addEventListener('mousedown', e => { if (e.target === renderer.domElement && e.button === 0) shoot(); });
+addEventListener('keydown', e => {
+  if (e.code === 'KeyE') action();
+  if (e.code === 'KeyR') tryRob();
+  if (e.code === 'KeyQ') cycleGun();
+  if (e.code === 'KeyF' && GUNSHOP.distanceTo(player.position) < 9) buyAmmoInShop();
+  if (e.code === 'Digit1') { state.gun = 0; updateHUD(); }
+  if (e.code === 'Digit2') { state.gun = 1; updateHUD(); }
+  if (e.code === 'Digit3') { state.gun = 2; updateHUD(); }
+  if (e.code === 'Digit4') { state.gun = 3; updateHUD(); }
+});
+addEventListener('mousemove', e => {
+  if (document.pointerLockElement === renderer.domElement) {
+    yaw -= e.movementX * 0.003;
+    pitch = Math.max(-1.2, Math.min(0.5, pitch - e.movementY * 0.003));
+  }
+});
+renderer.domElement.addEventListener('click', () => {
+  if (!('ontouchstart' in window)) renderer.domElement.requestPointerLock();
+});
+
+let last = performance.now();
+function loop(now) {
+  requestAnimationFrame(loop);
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (!state.alive) { renderer.render(scene, camera); return; }
+
+  shootCd -= dt;
+  if (firing && shootCd <= 0) {
+    shoot();
+    shootCd = state.driving && state.driving.tank ? 2 : GUNS[state.gun].cd;
+  }
+  for (const t of [...tracers]) { t.t -= dt; if (t.t <= 0) { scene.remove(t.line); tracers.splice(tracers.indexOf(t), 1); } }
+  for (const b of [...booms]) {
+    b.t -= dt;
+    b.m.scale.setScalar(1 + (1 - b.t / 0.5) * b.max);
+    b.m.material.opacity = b.t * 1.8;
+    if (b.t <= 0) { scene.remove(b.m); booms.splice(booms.indexOf(b), 1); }
+  }
+  for (const s of [...shells]) {
+    s.t -= dt;
+    s.m.position.addScaledVector(s.dir, 55 * dt);
+    const p = s.m.position;
+    if (s.t <= 0 || p.y < 0.2 || blocked(p.x, p.z, 0.5)) {
+      explode(p.clone(), 16);
+      scene.remove(s.m); shells.splice(shells.indexOf(s), 1);
+    }
+  }
+  for (const s of SHOPS) if (s.cool > 0) s.cool -= dt;
+  if (state.fightCd > 0) state.fightCd -= dt;
+  if (state.workCd > 0) state.workCd -= dt;
+  if (state.eggCd > 0) state.eggCd -= dt;
+
+  state.hunger = Math.max(0, state.hunger - dt * 0.7);
+  if (state.hunger <= 0) state.hp -= 2.5 * dt;
+  else if (state.hunger < 25) state.hp -= 1.2 * dt;
+  if (state.speedBoostT > 0) state.speedBoostT -= dt;
+
+  state.salaryT -= dt;
+  if (state.salaryT <= 0) {
+    state.salaryT = 60; state.broom += 2;
+    toast('Зарплата с завода: +2 метлы 🧹');
+    updateHUD();
+  }
+
+  const kx = (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0) - (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0);
+  const kz = (keys['KeyW'] || keys['ArrowUp'] ? 1 : 0) - (keys['KeyS'] || keys['ArrowDown'] ? 1 : 0);
+  const ms = moveVec.x + kx;
+  const mf = kz - moveVec.y;
+
+  if (state.driving) {
+    const car = state.driving;
+    car.speed += mf * (car.tank ? 16 : 30) * dt;
+    car.speed = Math.max(-8, Math.min(car.max, car.speed));
+    if (!mf) car.speed *= 1 - 0.4 * dt;
+    car.g.rotation.y += ms * 1.6 * dt * Math.min(1, Math.abs(car.speed) / 10) * (car.speed < 0 ? -1 : 1);
+    const nx = car.g.position.x + Math.sin(car.g.rotation.y) * car.speed * dt;
+    const nz = car.g.position.z + Math.cos(car.g.rotation.y) * car.speed * dt;
+    if (!blocked(nx, nz, car.tank ? 3 : 2)) { car.g.position.x = nx; car.g.position.z = nz; }
+    else car.speed *= -0.3;
+    player.position.set(car.g.position.x, 0, car.g.position.z);
+    if (car.tank) car.turret.rotation.y = -yaw - car.g.rotation.y + Math.PI;
+  } else {
+    const boost = state.speedBoostT > 0 ? 1.5 : 1;
+    const sp = (touchSprint || keys['ShiftLeft'] ? 1.9 : 1) * 10 * boost * dt;
+    const dx = (Math.sin(yaw) * mf + Math.cos(yaw) * ms) * sp;
+    const dz = (Math.cos(yaw) * mf - Math.sin(yaw) * ms) * sp;
+    if (Math.hypot(dx, dz) > 0.001) {
+      const nx = player.position.x + dx, nz = player.position.z + dz;
+      if (!blocked(nx, player.position.z, 0.7)) player.position.x = nx;
+      if (!blocked(player.position.x, nz, 0.7)) player.position.z = nz;
+      player.rotation.y = Math.atan2(dx, dz);
+      player.children[0].rotation.z = Math.sin(now / 90) * 0.1;
+    } else player.children[0].rotation.z = 0;
+  }
+
+  const camDist = state.driving ? (state.driving.tank ? 18 : 14) : 9;
+  const cx = player.position.x - Math.sin(yaw) * Math.cos(pitch) * camDist;
+  const cz = player.position.z - Math.cos(yaw) * Math.cos(pitch) * camDist;
+  const cy = player.position.y + 4.5 - Math.sin(pitch) * camDist;
+  camera.position.set(cx, Math.max(1, cy), cz);
+  camera.lookAt(player.position.x, player.position.y + 2, player.position.z);
+
+  if (buba.alive) {
+    const d = BUBA.position.distanceTo(player.position);
+    if (d < 25 && d > 1.4) {
+      BUBA.position.lerp(new THREE.Vector3(player.position.x, 0, player.position.z), Math.min(1, dt * 4));
+      BUBA.lookAt(player.position.x, 0, player.position.z);
+    } else if (d <= 1.4) { state.hp -= 14 * dt; updateHUD(); }
+  } else {
+    buba.respawn -= dt;
+    if (buba.respawn <= 0) {
+      buba.alive = true; buba.hp = 100; BUBA.visible = true;
+      BUBA.position.set(Math.random() * 160 - 80, 0, Math.random() * 160 - 80);
+    }
+  }
+
+  for (const ch of chickens) {
+    ch.t -= dt;
+    if (ch.t <= 0) {
+      ch.t = 1 + Math.random() * 3;
+      ch.dir = Math.random() * Math.PI * 2;
+    }
+    const nx = ch.g.position.x + Math.sin(ch.dir) * 1.2 * dt;
+    const nz = ch.g.position.z + Math.cos(ch.dir) * 1.2 * dt;
+    if (!blocked(nx, nz, 0.4)) { ch.g.position.x = nx; ch.g.position.z = nz; }
+    ch.g.rotation.y = ch.dir;
+    if (state.eggCd <= 0 && ch.g.position.distanceTo(player.position) < 1.6) {
+      state.egg++; state.eggCd = 5;
+      toast('Курочка снесла яйцо! 🥚');
+      updateHUD();
+    }
+  }
+
+  if (state.fight) {
+    const f = state.fight; f.t += dt;
+    const mid = new THREE.Vector3(FACTORY.x + 12, 0, FACTORY.z + 11.5);
+    const orbit = f.t * 6;
+    MOM.position.set(mid.x + Math.cos(orbit) * 2.2, Math.abs(Math.sin(f.t * 9)) * 0.4, mid.z + Math.sin(orbit) * 2.2);
+    MOM_RIVAL.position.set(mid.x - Math.cos(orbit) * 2.2, Math.abs(Math.cos(f.t * 9)) * 0.4, mid.z - Math.sin(orbit) * 2.2);
+    MOM.lookAt(MOM_RIVAL.position.x, 0, MOM_RIVAL.position.z);
+    MOM_RIVAL.lookAt(MOM.position.x, 0, MOM.position.z);
+    if (f.t >= 5) {
+      state.fight = null;
+      if (Math.random() < 0.75) {
+        state.buckwheat += 1; state.condensed += 1; state.broom += 1;
+        toast('🏆 Мама победила! Трофеи: гречка, сгущёнка (Спущенка) и метла');
+      } else {
+        state.buckwheat += 1;
+        toast('💔 Мама проиграла... но соседка поделилась гречкой');
+      }
+      updateHUD();
+    }
+  }
+
+  if (state.wanted > 0) {
+    copTimer -= dt;
+    if (copTimer <= 0 && cops.length < state.wanted * 2) { makeCop(); copTimer = 3; }
+  }
+  for (const c of [...cops]) {
+    const d = c.g.position.distanceTo(player.position);
+    if (d > 1.6) {
+      c.g.position.lerp(new THREE.Vector3(player.position.x, 0, player.position.z), Math.min(1, dt * 4));
+      c.g.lookAt(player.position.x, 0, player.position.z);
+    } else { state.hp -= 16 * dt; updateHUD(); }
+  }
+
+  const rb = state.robbing;
+  if (rb) {
+    if (rb.s.p.distanceTo(player.position) < 11) {
+      rb.t += dt;
+      if (rb.t >= 3) {
+        state.money += rb.s.reward; state.wanted = Math.min(5, state.wanted + 1);
+        rb.s.cool = rb.s.cd; state.robbing = null;
+        toast('Ограбление ' + rb.s.label + '! +' + rb.s.reward + '$ · розыск ' + state.wanted + '★');
+        updateHUD();
+      }
+    } else state.robbing = null;
+  }
+
+  let act = '🚗';
+  if (state.driving) act = '🚪';
+  else if (PYAT.distanceTo(player.position) < 10 || MAGNIT.distanceTo(player.position) < 10) act = '🛒';
+  else {
+    for (const s of SHOPS) if (s.cool <= 0 && s.p.distanceTo(player.position) < 10) { act = '💰'; break; }
+    if (act === '🚗' && state.fightCd <= 0 && MOM.position.distanceTo(player.position) < 18) act = '⚔';
+  }
+  bAct.textContent = act;
+
+  if (state.hp <= 0) {
+    state.alive = false;
+    document.getElementById('overText').textContent =
+      state.hunger <= 0 ? 'Пеппа забыла поесть... Голодная смерть в Пяткино.' :
+      'Полиция увезла Пеппу в изолятор... но свинки не сдаются!';
+    document.getElementById('over').classList.remove('hidden');
+  }
+  hintEl.textContent = currentHint();
+  renderer.render(scene, camera);
+}
+requestAnimationFrame(loop);
+toast('Добро пожаловать в ПЕППА-СИТИ! 🛒 Пятёрочка на севере, деревня — на западе!');
+</script>
+</body>
+</html>

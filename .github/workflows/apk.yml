@@ -1,0 +1,39 @@
+name: Build APK
+
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Copy game into APK assets
+        run: |
+          mkdir -p android-app/app/src/main/assets
+          cp peppa_city_mobile.html android-app/app/src/main/assets/index.html
+          cp three.min.js android-app/app/src/main/assets/
+
+      - name: Build debug APK
+        run: gradle -p android-app assembleDebug --no-daemon
+
+      - name: Upload APK to release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk
+          name: Пеппа-Сити APK
+          allowUpdates: true
+          files: android-app/app/build/outputs/apk/debug/app-debug.apk
