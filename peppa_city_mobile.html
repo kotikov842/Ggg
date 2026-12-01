@@ -28,7 +28,25 @@
   .btn{position:fixed;border-radius:50%;background:rgba(0,0,0,.45);border:2px solid rgba(255,255,255,.5);
     color:#fff;font-weight:bold;display:flex;align-items:center;justify-content:center;text-align:center;
     z-index:15;text-shadow:0 1px 2px #000;font-size:13px;line-height:1.1}
-  .btn:active{background:rgba(255,216,61,.55)}
+  .btn:active{background:rgba(255,216,61,.55);transform:scale(.9)}
+  .btn{transition:transform .08s, background .15s}
+  #bSide{right:128px;top:calc(6px + env(safe-area-inset-top))}
+  #bView{right:16px;bottom:calc(428px + env(safe-area-inset-bottom));width:56px;height:56px;font-size:22px}
+  #side{position:fixed;top:0;bottom:0;left:0;width:212px;background:rgba(12,14,24,.96);z-index:36;
+    padding:52px 12px 12px;transform:translateX(-110%);transition:transform .25s ease;border-radius:0 14px 14px 0}
+  #side.open{transform:none}
+  #side h2{margin:0 0 12px;font-size:18px;color:#ffd83d}
+  #side button{display:block;width:100%;border:0;border-radius:10px;background:#2d6fd6;color:#fff;
+    font-weight:bold;padding:12px;font-size:15px;margin-bottom:10px}
+  #side button.warn{background:#d6212a}
+  #panel{animation:pop .18s ease}
+  @keyframes pop{from{transform:translateY(24px) scale(.96);opacity:0}to{transform:none;opacity:1}}
+  #menu{transition:opacity .35s}
+  #menu.gone{opacity:0;pointer-events:none}
+  #menu button:active{transform:scale(.94)}
+  .bar{display:inline-block;width:52px;height:8px;background:rgba(255,255,255,.22);border-radius:4px;vertical-align:middle;margin:0 4px;overflow:hidden}
+  .bar i{display:block;height:100%;background:#ff5533;border-radius:4px;transition:width .25s}
+  .bar.food i{background:#e8a020}
   .btn.top{width:46px;height:46px;font-size:22px}
   #bFire{right:16px;bottom:calc(96px + env(safe-area-inset-bottom));width:84px;height:84px;font-size:30px}
   #bJump{right:112px;bottom:calc(26px + env(safe-area-inset-bottom));width:64px;height:64px;font-size:26px}
@@ -85,6 +103,16 @@
 <div class="btn hidden" id="bRadio">📻</div>
 <div class="btn top" id="bPhone">📱</div>
 <div class="btn top" id="bSound">🔊</div>
+<div class="btn top" id="bSide">☰</div>
+<div class="btn hidden" id="bView">👁</div>
+<div id="side">
+  <h2>☰ Меню</h2>
+  <button onclick="openSettings()">⚙ Настройки</button>
+  <button onclick="toggleFP()">👁 Вид: 1-е / 3-е лицо</button>
+  <button onclick="newGame()">🔄 Новая игра</button>
+  <button onclick="exitToMenu()">🚪 Выйти в меню</button>
+  <button class="warn" onclick="closeSide()">✕ Закрыть</button>
+</div>
 <div id="overlay" class="hidden"><div id="panel"></div></div>
 <div id="over" class="hidden"><h1>ПЕППУ ПОЙМАЛИ!</h1><p id="overText">Полиция увезла Пеппу в изолятор... но свинки не сдаются!</p><button onclick="location.reload()">Заново</button></div>
 
@@ -92,16 +120,13 @@
   <h1>🐷 ПЕППА-СИТИ 3D</h1>
   <p>Большой город · деревня Пяткино · трафик · пешеходы · тюнинг · танк</p>
   <button onclick="startGame()">▶ ИГРАТЬ</button>
-  <p class="mrow">🕹 Джойстик слева — движение · свайп по экрану — камера · кнопки справа — действия</p>
-  <p class="mrow">📱 Телефон — доставка и читы · 🔧 Тюнинг у Дяди Вовы · 🪣 Колодец счастья</p>
-  <p class="mrow">На ПК: WASD + мышь · E — действие · P — телефон · M — радио</p>
 </div>
 
 <script src="three.min.js"></script>
 <script>window.THREE || document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"><\/script>');</script>
 <script>
 'use strict';
-/* ======= ПЕППА-СИТИ 3D: СТИМУЛЯТОР ЖИЗНИ v2 =======
+/* ======= ПЕППА-СИТИ 3D: СТИМУЛЯТОР ЖИЗНИ v6 =======
    Тюнинг у Дяди Вовы, колодец счастья, злой гусь, бабки
    с семечками, ставки на драку мамы, телефон Пеппы с
    читами и доставкой, звук на Web Audio API, радио. */
@@ -111,9 +136,10 @@ const state = {
   money: 50, hp: 100, hunger: 100, wanted: 0, gun: 0,
   ammo: [12, 4, 30, 2],
   broom: 1, buckwheat: 0, condensed: 0, egg: 0,
-  driving: null, robbing: null, alive: true, started: false,
+  driving: null, robbing: null, alive: true, started: false, fp: false,
   fight: null, fightCd: 0, salaryT: 20, workCd: 0, eggCd: 0,
   speedBoostT: 0, giantT: 0, cheatAmmoT: 0, blastCd: 0,
+  gunLvl: [0, 0, 0, 0],
   stats: { brooms: 1, condensed: 0, cars: 0, buba: 0 },
 };
 const GUNS = [
@@ -123,20 +149,20 @@ const GUNS = [
   { name: 'RPG',      dmg: 120, cd: 1.6, spread: 0,     pellets: 1, ammoPer: 2, boom: 12 },
 ];
 const SHOPS = [
-  { p: new THREE.Vector3(7, 0, -30),  reward: 500,  label: 'магазин',  cd: 20, color: 0x4682dc, w: 10, d: 5 },
-  { p: new THREE.Vector3(-7, 0, 30),  reward: 500,  label: 'магазин',  cd: 20, color: 0x4682dc, w: 10, d: 5 },
-  { p: new THREE.Vector3(30, 0, 7),   reward: 1500, label: 'ювелирку', cd: 45, color: 0xc8aa28, w: 5,  d: 10 },
-  { p: new THREE.Vector3(-30, 0, -7), reward: 1500, label: 'ювелирку', cd: 45, color: 0xc8aa28, w: 5,  d: 10 },
+  { p: new THREE.Vector3(2, 0, -20),  reward: 500,  label: 'магазин',  cd: 20, color: 0x4682dc, w: 10, d: 5 },
+  { p: new THREE.Vector3(-2, 0, 24),  reward: 500,  label: 'магазин',  cd: 20, color: 0x4682dc, w: 10, d: 5 },
+  { p: new THREE.Vector3(30, 0, 4),   reward: 1500, label: 'ювелирку', cd: 45, color: 0xc8aa28, w: 5,  d: 10 },
+  { p: new THREE.Vector3(-45, 0, -7), reward: 1500, label: 'ювелирку', cd: 45, color: 0xc8aa28, w: 5,  d: 10 },
 ];
 SHOPS.forEach(s => s.cool = 0);
-const PYAT = new THREE.Vector3(-22, 0, 52);
-const MAGNIT = new THREE.Vector3(22, 0, 52);
-const FACTORY = new THREE.Vector3(60, 0, 60);
-const MILITARY = new THREE.Vector3(105, 0, 105);
+const PYAT = new THREE.Vector3(-14, 0, 52);
+const MAGNIT = new THREE.Vector3(30, 0, 52);
+const FACTORY = new THREE.Vector3(82, 0, 82);
+const MILITARY = new THREE.Vector3(127, 0, 127);
 const VILLAGE = new THREE.Vector3(-100, 0, -100);
-const GUNSHOP = new THREE.Vector3(7, 0, 30);
-const WELL = new THREE.Vector3(VILLAGE.x + 5, 0, VILLAGE.z + 3);
-const TUNE = new THREE.Vector3(-78, 0, 25);      // зона въезда к Дяде Вове
+const GUNSHOP = new THREE.Vector3(0, 0, 32);
+const WELL = new THREE.Vector3(VILLAGE.x + 1, 0, VILLAGE.z + 4);
+const TUNE = new THREE.Vector3(-53, 0, 25);      // зона въезда к Дяде Вове
 const SCRAP_PRICE = { 'Жигули': 150, 'Нива': 150, 'Приора': 250, 'Lamborghini': 600, 'Такси': 100, 'Седан': 100, 'Ленд Крузер': 350, 'Марк 2': 300 };
 
 const scene = new THREE.Scene();
@@ -180,29 +206,104 @@ function billboard(text, x, z, color, bg) {
   label(text, x, 7.5, z, color, bg);
 }
 
-box(WORLD * 2.3, 0.1, WORLD * 2.3, 0x60a84a, 0, -0.05, 0);
+function makeTex(w, h, fn) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d');
+  try { fn(g, w, h); } catch (e) {}
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+const texGrass = makeTex(256, 256, (g, w, h) => {
+  g.fillStyle = '#5f9e46'; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 900; i++) {
+    g.fillStyle = 'rgba(' + (70 + Math.random() * 60 | 0) + ',' + (120 + Math.random() * 70 | 0) + ',' + (40 + Math.random() * 40 | 0) + ',.55)';
+    g.fillRect(Math.random() * w, Math.random() * h, 2, 2);
+  }
+});
+texGrass.repeat.set(60, 60);
+function roadTex(vertical) {
+  return makeTex(128, 128, (g, w, h) => {
+    g.fillStyle = '#3a3a40'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 260; i++) {
+      g.fillStyle = 'rgba(0,0,0,.25)';
+      g.fillRect(Math.random() * w, Math.random() * h, 2, 2);
+    }
+    g.fillStyle = '#d8d8c8';
+    if (vertical) { g.fillRect(w / 2 - 3, 0, 6, h / 2 - 8); g.fillRect(w / 2 - 3, h / 2 + 8, 6, h / 2 - 8); }
+    else { g.fillRect(0, h / 2 - 3, w / 2 - 8, 6); g.fillRect(w / 2 + 8, h / 2 - 3, w / 2 - 8, 6); }
+  });
+}
+function facadeTex(base, win) {
+  return makeTex(256, 256, (g, w, h) => {
+    g.fillStyle = base; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 200; i++) {
+      g.fillStyle = 'rgba(0,0,0,.06)';
+      g.fillRect(Math.random() * w, Math.random() * h, 3, 3);
+    }
+    for (let y = 18; y < h - 20; y += 44)
+      for (let x = 14; x < w - 20; x += 40) {
+        g.fillStyle = win; g.fillRect(x, y, 22, 26);
+        g.fillStyle = 'rgba(255,255,255,.25)'; g.fillRect(x, y, 22, 6);
+        g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(x, y + 26, 22, 3);
+      }
+  });
+}
+const facMats = [
+  new THREE.MeshLambertMaterial({ map: facadeTex('#b8b0a2', '#2b3a4a') }),
+  new THREE.MeshLambertMaterial({ map: facadeTex('#c47b5a', '#22303e') }),
+  new THREE.MeshLambertMaterial({ map: facadeTex('#9aa8b4', '#31424f') }),
+];
+const grassMat = new THREE.MeshLambertMaterial({ map: texGrass });
+const walkMat = new THREE.MeshLambertMaterial({ color: 0x9a9a92 });
+const roadMatH = new THREE.MeshLambertMaterial({ map: roadTex(false) });
+const roadMatV = new THREE.MeshLambertMaterial({ map: roadTex(true) });
+function texBox(w, h, d, mat, x, y, z) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  m.position.set(x, y, z); scene.add(m);
+  return m;
+}
+texBox(WORLD * 2.3, 0.1, WORLD * 2.3, grassMat, 0, -0.05, 0);
 const solids = [];
 function addBuilding(x, z, w, d, h, c) {
-  box(w, h, d, c, x, h / 2, z);
+  const mat = c && c.isMaterial ? c : new THREE.MeshLambertMaterial({ color: c });
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  m.position.set(x, h / 2, z); scene.add(m);
   solids.push({ x, z, hx: w / 2, hz: d / 2 });
+  return m;
 }
 const grid = [-210, -165, -120, -75, -30, 15, 60, 105, 150, 195];
 for (const i of grid) {
-  box(WORLD * 2, 0.06, ROAD_W, 0x34343a, 0, 0.03, i);
-  box(ROAD_W, 0.06, WORLD * 2, 0x34343a, i, 0.03, 0);
+  texBox(WORLD * 2, 0.06, ROAD_W, roadMatH, 0, 0.03, i);
+  texBox(ROAD_W, 0.06, WORLD * 2, roadMatV, i, 0.03, 0);
+  texBox(WORLD * 2, 0.12, 3, walkMat, 0, 0.06, i - (ROAD_W / 2 + 1.5));
+  texBox(WORLD * 2, 0.12, 3, walkMat, 0, 0.06, i + (ROAD_W / 2 + 1.5));
+  texBox(3, 0.12, WORLD * 2, walkMat, i - (ROAD_W / 2 + 1.5), 0.06, 0);
+  texBox(3, 0.12, WORLD * 2, walkMat, i + (ROAD_W / 2 + 1.5), 0.06, 0);
 }
-for (const gx of [-190, -145, -100, 35, 80, 125, 170])
-  for (const gz of [-190, -145, -100, -55, 35, 80, 125, 170])
-    if (Math.random() < 0.85)
-      addBuilding(gx + (Math.random() * 8 - 4), gz + (Math.random() * 8 - 4),
-        8 + Math.random() * 6, 8 + Math.random() * 6, 9 + Math.random() * 16,
-        new THREE.Color().setHSL(Math.random(), 0.35, 0.6).getHex());
+const noBuild = [
+  { x: FACTORY.x, z: FACTORY.z, r: 30 }, { x: MILITARY.x, z: MILITARY.z, r: 32 },
+  { x: PYAT.x, z: PYAT.z, r: 24 }, { x: MAGNIT.x, z: MAGNIT.z, r: 24 },
+  { x: 82, z: -22, r: 22 }, { x: TUNE.x, z: TUNE.z, r: 26 },
+  { x: VILLAGE.x, z: VILLAGE.z, r: 42 }, { x: GUNSHOP.x, z: GUNSHOP.z, r: 20 },
+];
+function reserved(x, z) {
+  for (const n of noBuild) if (Math.hypot(x - n.x, z - n.z) < n.r) return true;
+  return false;
+}
+let fi = 0;
+for (let i = 0; i < grid.length - 1; i++)
+  for (let j = 0; j < grid.length - 1; j++) {
+    const cx = (grid[i] + grid[i + 1]) / 2, cz = (grid[j] + grid[j + 1]) / 2;
+    if (reserved(cx, cz) || Math.random() < 0.12) continue;
+    addBuilding(cx, cz, 15, 13, 10 + Math.random() * 16, facMats[fi++ % 3]);
+  }
 
 for (const s of SHOPS) addBuilding(s.p.x, s.p.z, s.w, s.d, 6, s.color);
-label('МАГАЗИН', 7, 4.2, -24.4, '#9fd0ff');
-label('МАГАЗИН', -7, 4.2, 24.4, '#9fd0ff');
-label('ЮВЕЛИРКА', 33.6, 4.2, 7, '#ffe27a');
-label('ЮВЕЛИРКА', -33.6, 4.2, -7, '#ffe27a');
+label('МАГАЗИН', 2, 4.2, -14.4, '#9fd0ff');
+label('МАГАЗИН', -2, 4.2, 18.4, '#9fd0ff');
+label('ЮВЕЛИРКА', 33.6, 4.2, 4, '#ffe27a');
+label('ЮВЕЛИРКА', -38.9, 4.2, -7, '#ffe27a');
 
 addBuilding(PYAT.x, PYAT.z, 14, 8, 5, 0xd6212a);
 label('Пятёрочка', PYAT.x, 3.8, PYAT.z + 4.2, '#fff', '#d6212a');
@@ -212,18 +313,18 @@ addBuilding(GUNSHOP.x, GUNSHOP.z, 10, 5, 6, 0x282830);
 label('ОРУЖЕЙКА', GUNSHOP.x, 4.2, 27.4, '#ff9a9a');
 
 (function azs() {
-  addBuilding(60, -22, 12, 8, 4.5, 0xd6212a);
-  label('ЛУКОЙЛ', 60, 3.5, -17.8, '#fff', '#d6212a');
-  for (const dx of [-8, 8]) box(0.6, 5, 0.6, 0xcccccc, 60 + dx, 2.5, -14);
-  box(20, 0.5, 8, 0xeeeeee, 60, 5.2, -14);
-  billboard('Бензин по цене сырка', 72, -22, '#ffd83d');
+  addBuilding(82, -22, 12, 8, 4.5, 0xd6212a);
+  label('ЛУКОЙЛ', 82, 3.5, -17.8, '#fff', '#d6212a');
+  for (const dx of [-8, 8]) box(0.6, 5, 0.6, 0xcccccc, 82 + dx, 2.5, -14);
+  box(20, 0.5, 8, 0xeeeeee, 82, 5.2, -14);
+  billboard('Бензин по цене сырка', 94, -22, '#ffd83d');
 })();
 
 (function garages() {
   for (let i = 0; i < 6; i++)
-    addBuilding(-96 + i * 7, 30, 6, 5, 3, [0x3a6ea5, 0x7a4b3a, 0x4b7a3a, 0x8a8a3a, 0x6a3a7a, 0x3a7a7a][i]);
-  label('Гаражи «У Дяди Вовы»', -89, 4.5, 34, '#baf');
-  billboard('Вжух!', -75, 38, '#0f0');
+    addBuilding(-68 + i * 6, 30, 6, 5, 3, [0x3a6ea5, 0x7a4b3a, 0x4b7a3a, 0x8a8a3a, 0x6a3a7a, 0x3a7a7a][i]);
+  label('Гаражи «У Дяди Вовы»', -53, 4.5, 34, '#baf');
+  billboard('Вжух!', -56, 40, '#0f0');
 })();
 
 /* маркер зоны тюнинга */
@@ -240,8 +341,9 @@ label('ТЮНИНГ', TUNE.x, 2.5, TUNE.z + 3.6, '#ffd83d');
   box(40, 0.08, 6, 0x9a7a52, V.x, 0.04, V.z);
   const izbaColors = [0x8b5a2b, 0x7a4f26, 0x96652f];
   for (let i = 0; i < 6; i++) {
-    const x = V.x - 15 + i * 13;
-    const z = V.z + (i % 2 ? 12 : -12);
+    const izbaXs = [V.x - 12, V.x, V.x + 12];
+    const x = izbaXs[i % 3];
+    const z = V.z + (i < 3 ? -10 : 10);
     addBuilding(x, z, 8, 6, 4, izbaColors[i % 3]);
     box(9, 0.4, 7, 0x5a3a1a, x, 4.4, z);
     box(1, 1.6, 0.2, 0x2b1d10, x, 1.6, z + 3.05);
@@ -333,7 +435,7 @@ for (let i = 0; i < 6; i++) {
 }
 
 /* ---------- бабки у подъездов ---------- */
-const GRANDMA_SPOTS = [[-70, -24], [70, 36], [115, -70], [-115, 84]];
+const GRANDMA_SPOTS = [[-70, -24], [78, 42], [125, -60], [-130, 84]];
 const grandmas = [];
 function bubbleTexture(text) {
   const c = document.createElement('canvas'); c.width = 256; c.height = 96;
@@ -444,8 +546,8 @@ makeCar(new THREE.Vector3(-8, 0, -8), 0x3ca0dc, 'Седан', false);
 const LAMBO = makeCar(new THREE.Vector3(5, 0, -60), 0xdcaa14, 'Lamborghini', true);
 box(2.4, 0.06, 5, 0xffe65a, 5, 2.2, -60);
 const PRIORA = makeCar(new THREE.Vector3(50, 0, 8), 0x2255cc, 'Приора', false);
-makeCar(new THREE.Vector3(VILLAGE.x - 20, 0, VILLAGE.z - 18), 0xd9c9a3, 'Жигули', false);
-makeCar(new THREE.Vector3(VILLAGE.x + 18, 0, VILLAGE.z - 14), 0x8f9a8f, 'Нива', false);
+makeCar(new THREE.Vector3(VILLAGE.x + 8, 0, VILLAGE.z), 0xd9c9a3, 'Жигули', false);
+makeCar(new THREE.Vector3(VILLAGE.x + 14, 0, VILLAGE.z - 12), 0x8f9a8f, 'Нива', false);
 const TANK = makeCar(new THREE.Vector3(MILITARY.x + 14, 0, MILITARY.z + 10), 0x4a5a2a, 'Танк', false, true);
 
 LAMBO.max = 60;
@@ -455,13 +557,27 @@ box(2.1, 0.1, 0.6, 0x101010, 0, 1.5, -2.2, LAMBO.g);
 const neon = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.06, 5),
   new THREE.MeshBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: 0.8 }));
 neon.position.set(0, 0.12, 0); LAMBO.g.add(neon); LAMBO.neon = neon;
+const lamboTex = makeTex(1024, 512, (g, w, h) => {
+  const grad = g.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0, '#ffe98a'); grad.addColorStop(0.45, '#f5c518'); grad.addColorStop(1, '#a8790a');
+  g.fillStyle = grad; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#111111'; g.fillRect(0, h * 0.46, w, 26);
+  g.fillStyle = 'rgba(255,255,255,.5)'; g.fillRect(0, h * 0.14, w, 8); g.fillRect(0, h * 0.78, w, 6);
+  g.fillStyle = '#1a1a1a';
+  for (let x = 60; x < w - 60; x += 90) {
+    g.fillRect(x, h * 0.62, 46, 10);
+    g.fillRect(x + 12, h * 0.30, 34, 8);
+  }
+  g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(0, 0, w, 10); g.fillRect(0, h - 10, w, 10);
+});
+LAMBO.bodyParts[0].material = new THREE.MeshLambertMaterial({ map: lamboTex });
 
 const CRUISER = makeCar(new THREE.Vector3(-40, 0, -95), 0xf5f5f0, 'Ленд Крузер', false);
 CRUISER.max = 30;
 CRUISER.g.scale.set(1.15, 1.3, 1.15);
 box(2, 0.15, 2.4, 0x2e2e2e, 0, 1.55, -0.3, CRUISER.g);
 
-const MARK2 = makeCar(new THREE.Vector3(90, 0, 20), 0x8b1a1a, 'Марк 2', true);
+const MARK2 = makeCar(new THREE.Vector3(90, 0, 26), 0x8b1a1a, 'Марк 2', true);
 MARK2.max = 42;
 box(2, 0.1, 0.5, 0x101010, 0, 1.12, -2.15, MARK2.g);
 
@@ -539,6 +655,7 @@ function shoot() {
   if (state.driving) { fireShell(); return; }
   if (state.ammo[state.gun] <= 0 && state.cheatAmmoT <= 0) return;
   const gun = GUNS[state.gun];
+  const dmg = gun.dmg * (1 + 0.5 * (state.gunLvl ? state.gunLvl[state.gun] : 0));
   if (state.cheatAmmoT <= 0) state.ammo[state.gun]--;
   updateHUD();
   Snd.shoot(state.gun);
@@ -560,16 +677,16 @@ function shoot() {
       end = hits[0].point.clone();
       const t = hits[0].object.userData.root;
       if (t.type === 'cop') {
-        t.hp -= gun.dmg;
+        t.hp -= dmg;
         if (t.hp <= 0) {
           scene.remove(t.g); cops.splice(cops.indexOf(t), 1);
           state.money += 100; updateHUD(); toast('+100$ за мента');
         }
       } else if (t.type === 'goose') {
-        goose.hp -= gun.dmg;
+        goose.hp -= dmg;
         if (goose.hp <= 0) killGoose();
       } else {
-        buba.hp -= gun.dmg;
+        buba.hp -= dmg;
         if (buba.hp <= 0) killBuba();
       }
     }
@@ -885,14 +1002,22 @@ function scanItem(btn) {
 }
 
 /* ======= ТЮНИНГ «У ДЯДИ ВОВЫ» ======= */
-const TUNE_COSTS = [[200, 2], [300, 3], [400, 4]];
-const TUNE_NAMES = ['⬇ Занизить в ноль', '🔊 Сабвуфер в багажник', '🔥 Нитро / закись азота'];
+const TUNE_COSTS = [[200, 2], [300, 3], [400, 4], [250, 3], [350, 4]];
+const TUNE_NAMES = ['⬇ Занизить в ноль', '🔊 Сабвуфер в багажник', '🔥 Нитро / закись азота', '⚙ Двигатель +25%', '🔧 Оружие: +50% урона'];
 function inTuneZone(car) { return car && !car.tank && car.g.position.distanceTo(TUNE) < 8; }
 function openTuning(car) {
   const rows = TUNE_NAMES.map((nm, i) => {
-    const done = (i === 0 && car.lowered) || (i === 1 && car.subwoofer) || (i === 2 && car.nitro);
-    return '<div class="row"><span>' + nm + '</span>' + (done ?
-      '<b style="color:#1d7a3e">✔ есть</b>' :
+    let done, lvl;
+    if (i === 0) done = car.lowered;
+    else if (i === 1) done = car.subwoofer;
+    else if (i === 2) done = car.nitro;
+    else if (i === 3) { lvl = car.tuneLvl || 0; done = lvl >= 2; }
+    else { lvl = state.gunLvl[state.gun]; done = lvl >= 2; }
+    let info = '';
+    if (i === 3) info = ' (ур. ' + lvl + '/2)';
+    if (i === 4) info = ' [' + GUNS[state.gun].name + '] (ур. ' + lvl + '/2)';
+    return '<div class="row"><span>' + nm + info + '</span>' + (done ?
+      '<b style="color:#1d7a3e">✔ макс</b>' :
       '<button onclick="payTune(' + i + ',\'m\')">$' + TUNE_COSTS[i][0] + '</button>' +
       '<button onclick="payTune(' + i + ',\'b\')">🧹' + TUNE_COSTS[i][1] + '</button>') + '</div>';
   }).join('');
@@ -908,6 +1033,8 @@ function openTuning(car) {
 function payTune(idx, kind) {
   const car = state.driving;
   if (!car) return;
+  if (idx === 3 && (car.tuneLvl || 0) >= 2) { toast('Двигатель уже прокачан!'); return; }
+  if (idx === 4 && state.gunLvl[state.gun] >= 2) { toast('Оружие уже прокачано!'); return; }
   const cost = TUNE_COSTS[idx];
   if (kind === 'm') {
     if (state.money < cost[0]) { toast('Не хватает денег!'); return; }
@@ -926,6 +1053,16 @@ function payTune(idx, kind) {
   } else if (idx === 2 && !car.nitro) {
     car.nitro = true;
     toast('🔥 Нитро! Держи 🏃 на газу — синее пламя из выхлопа');
+  } else if (idx === 3) {
+    if ((car.tuneLvl || 0) >= 2) { toast('Двигатель уже прокачан!'); return; }
+    car.tuneLvl = (car.tuneLvl || 0) + 1;
+    car.baseMax = car.baseMax || car.max;
+    car.max = Math.round(car.baseMax * (1 + 0.25 * car.tuneLvl));
+    toast('⚙ Двигатель ур.' + car.tuneLvl + ': скорость +' + (25 * car.tuneLvl) + '%');
+  } else if (idx === 4) {
+    if (state.gunLvl[state.gun] >= 2) { toast('Оружие уже прокачано!'); return; }
+    state.gunLvl[state.gun]++;
+    toast('🔧 ' + GUNS[state.gun].name + ': урон +' + (50 * state.gunLvl[state.gun]) + '%');
   } else { toast('Уже стоит!'); return; }
   Snd.ding(); updateHUD(); openTuning(car);
 }
@@ -1083,6 +1220,8 @@ function openGunshop() {
     '<div class="row"><span>💰 $' + state.money + '</span><span>🧹 ' + state.broom + '</span></div>' +
     GUNSHOP_ITEMS.map(it => '<div class="row"><span>' + it.name + '</span>' +
       '<button onclick="buyGun(' + it.gi + ')">$' + it.price + '</button></div>').join('') +
+    '<div class="row"><span>🔧 Прокачка ' + GUNS[state.gun].name + ' +50% урона (ур. ' + state.gunLvl[state.gun] + '/2)</span>' +
+    (state.gunLvl[state.gun] >= 2 ? '<b style="color:#1d7a3e">✔ макс</b>' : '<button onclick="upgGunInShop()">$400</button>') + '</div>' +
     '<div class="row"><span>📦 Патроны ко всем пушкам</span>' +
     '<button onclick="buyAmmoInShop()">$120</button></div>' +
     '<button class="close" onclick="closeOverlay()">Уйти</button>';
@@ -1099,12 +1238,22 @@ function buyGun(gi) {
   updateHUD(); openGunshop();
 }
 
+function upgGunInShop() {
+  if (state.gunLvl[state.gun] >= 2) { toast('Уже максимум!'); return; }
+  if (state.money < 400) { toast('Не хватает денег!'); return; }
+  state.money -= 400; state.gunLvl[state.gun]++;
+  Snd.ding(); toast('🔧 ' + GUNS[state.gun].name + ' улучшен!'); updateHUD(); openGunshop();
+}
+
 /* ======= ГЛАВНОЕ МЕНЮ ======= */
 function startGame() {
   state.started = true;
-  document.getElementById('menu').classList.add('hidden');
+  const m = document.getElementById('menu');
+  m.classList.add('gone');
+  setTimeout(() => m.classList.add('hidden'), 380);
+  bView.classList.remove('hidden');
   Snd.init(); Snd.resume(); Snd.oink();
-  toast('Поехали! Джойстик слева — движение, свайп — камера. 📱 — телефон');
+  toast('Поехали! 🐷');
   updateHUD();
 }
 
@@ -1185,11 +1334,13 @@ function updateHUD() {
   const ammoStr = state.cheatAmmoT > 0 ? '∞ (СВИН!)' : state.ammo[state.gun];
   hud.innerHTML =
     '<span class="money">💰 $' + state.money + '</span> · 🧹 ' + state.broom +
-    ' · 🥣 ' + state.buckwheat + ' · 🥫 ' + state.condensed + ' · 🥚 ' + state.egg + '<br>' +
-    '<span class="hp">❤️ ' + Math.max(0, Math.round(state.hp)) + '</span> · 🍔 ' + Math.round(state.hunger) + '%' +
-    ' <span class="stars">' + '★'.repeat(state.wanted) + '</span><br>' +
-    GUNS[state.gun].name + ' ' + ammoStr +
-    (state.cheatAmmoT > 0 ? ' (' + Math.ceil(state.cheatAmmoT) + 'с)' : '');
+    ' · 🥣 ' + state.buckwheat + ' · 🥫 ' + state.condensed + ' · 🥚 ' + state.egg +
+    (state.wanted ? ' · <span class="stars">' + '★'.repeat(state.wanted) + '</span>' : '') + '<br>' +
+    '❤️<span class="bar"><i style="width:' + Math.max(0, state.hp) + '%"></i></span> ' + Math.max(0, Math.round(state.hp)) +
+    ' 🍔<span class="bar food"><i style="width:' + Math.round(state.hunger) + '%"></i></span> ' + Math.round(state.hunger) + '%<br>' +
+    '🔫 ' + GUNS[state.gun].name + ' 🧨 ' + ammoStr +
+    (state.cheatAmmoT > 0 ? ' (' + Math.ceil(state.cheatAmmoT) + 'с)' : '') +
+    (state.fp ? ' · 👁' : '');
   bEat.classList.toggle('hidden', !(state.buckwheat || state.condensed || state.egg));
   bBroom.classList.toggle('hidden', !(state.broom >= 2 || state.wanted > 0));
   bRadio.classList.toggle('hidden', !state.driving);
@@ -1344,7 +1495,7 @@ function loop(now) {
     if (!blocked(nx, nz, car.tank ? 3 : 2)) { car.g.position.x = nx; car.g.position.z = nz; }
     else car.speed *= -0.3;
     player.position.set(car.g.position.x, 0, car.g.position.z);
-    if (car.tank) car.turret.rotation.y = -yaw - car.g.rotation.y + Math.PI;
+    if (car.tank) car.turret.rotation.y = yaw - car.g.rotation.y;
     if (car.flame) {
       car.flame.visible = nitroOn;
       if (nitroOn && Math.random() < 0.5) {
@@ -1372,8 +1523,8 @@ function loop(now) {
     const boost = state.speedBoostT > 0 ? 1.5 : 1;
     const giant = state.giantT > 0 ? 1.6 : 1;
     const sp = (touchSprint || keys['ShiftLeft'] ? 1.9 : 1) * 10 * boost * giant * dt;
-    const dx = (Math.sin(yaw) * mf + Math.cos(yaw) * ms) * sp;
-    const dz = (Math.cos(yaw) * mf - Math.sin(yaw) * ms) * sp;
+    const dx = (Math.sin(yaw) * mf - Math.cos(yaw) * ms) * sp;
+    const dz = (Math.cos(yaw) * mf + Math.sin(yaw) * ms) * sp;
     if (Math.hypot(dx, dz) > 0.001) {
       const nx = player.position.x + dx, nz = player.position.z + dz;
       if (!blocked(nx, player.position.z, 0.7)) player.position.x = nx;
@@ -1395,12 +1546,25 @@ function loop(now) {
     }
   }
 
-  const camDist = (state.driving ? (state.driving.tank ? 18 : 14) : 9) + (state.giantT > 0 ? 5 : 0);
-  const cx = player.position.x - Math.sin(yaw) * Math.cos(pitch) * camDist;
-  const cz = player.position.z - Math.cos(yaw) * Math.cos(pitch) * camDist;
-  const cy = player.position.y + 4.5 - Math.sin(pitch) * camDist;
-  camera.position.set(cx, Math.max(1, cy), cz);
-  camera.lookAt(player.position.x, player.position.y + 2, player.position.z);
+  playerMesh.visible = !state.fp;
+  if (state.fp) {
+    const base = state.driving ? state.driving.g.position : player.position;
+    const eyeY = state.driving ? (state.driving.tank ? 4.4 : 2.6) : 2.5 + player.position.y +
+      ((Math.abs(mf) + Math.abs(ms)) > 0.05 ? Math.sin(now / 110) * 0.07 : 0);
+    camera.position.set(base.x, eyeY, base.z);
+    camera.lookAt(base.x + Math.sin(yaw) * Math.cos(pitch), eyeY - Math.sin(pitch),
+      base.z + Math.cos(yaw) * Math.cos(pitch));
+  } else {
+    const camDist = (state.driving ? (state.driving.tank ? 18 : 14) : 9) + (state.giantT > 0 ? 5 : 0);
+    const tx = player.position.x - Math.sin(yaw) * Math.cos(pitch) * camDist;
+    const tz = player.position.z - Math.cos(yaw) * Math.cos(pitch) * camDist;
+    const ty = player.position.y + 4.5 - Math.sin(pitch) * camDist;
+    const k = Math.min(1, dt * 9);
+    camera.position.x += (tx - camera.position.x) * k;
+    camera.position.y += (Math.max(1, ty) - camera.position.y) * k;
+    camera.position.z += (tz - camera.position.z) * k;
+    camera.lookAt(player.position.x, player.position.y + 2, player.position.z);
+  }
 
   if (buba.alive) {
     const d = BUBA.position.distanceTo(player.position);
@@ -1569,6 +1733,38 @@ function loop(now) {
 requestAnimationFrame(loop);
 toast('Добро пожаловать в ПЕППА-СИТИ! 🛒 Пятёрочка на севере, деревня — на западе, тюнинг Дяди Вовы — у гаражей!');
 
+/* ======= БОКОВОЕ МЕНЮ / ВИД / НАСТРОЙКИ ======= */
+const sideEl = document.getElementById('side');
+const bView = document.getElementById('bView');
+const bSide = document.getElementById('bSide');
+function openSide() { sideEl.classList.add('open'); }
+function closeSide() { sideEl.classList.remove('open'); }
+function toggleFP() {
+  state.fp = !state.fp;
+  toast(state.fp ? '👁 Вид от 1-го лица' : '🎥 Вид от 3-го лица');
+  updateHUD();
+}
+function openSettings() {
+  closeSide();
+  panel.innerHTML = '<h2>⚙ Настройки</h2>' +
+    '<div class="row"><span>🔊 Звук</span><button onclick="toggleSound();openSettings()">' + (Snd.enabled ? 'Вкл' : 'Выкл') + '</button></div>' +
+    '<div class="row"><span>👁 Камера</span><button onclick="toggleFP();openSettings()">' + (state.fp ? 'От 1-го лица' : 'От 3-го лица') + '</button></div>' +
+    '<div class="row"><span>📻 Радио</span><button onclick="cycleRadio();openSettings()">' + RADIO[radioIdx].name + '</button></div>' +
+    '<button class="close" onclick="closeOverlay()">Закрыть</button>';
+  overlay.classList.remove('hidden');
+}
+function newGame() { location.reload(); }
+function exitToMenu() {
+  closeSide();
+  state.started = false;
+  const m = document.getElementById('menu');
+  m.classList.remove('hidden'); m.classList.remove('gone');
+}
+bSide.addEventListener('touchstart', e => { e.preventDefault(); openSide(); });
+bSide.addEventListener('mousedown', openSide);
+bView.addEventListener('touchstart', e => { e.preventDefault(); toggleFP(); });
+bView.addEventListener('mousedown', toggleFP);
+
 /* ======= ЭКСПОРТ ДЛЯ ТЕСТОВ / onclick ======= */
 window.buyItem = buyItem; window.buyAmmoInShop = buyAmmoInShop;
 window.startWork = startWork; window.scanItem = scanItem; window.closeOverlay = closeOverlay;
@@ -1576,8 +1772,11 @@ window.payTune = payTune; window.scrapCar = scrapCar; window.openTuning = openTu
 window.callCar = callCar; window.applyCheat = applyCheat; window.openPhone = openPhone;
 window.startFight = startFight; window.helpMom = helpMom; window.openFightMenu = openFightMenu;
 window.wellEvent = wellEvent; window.subBlast = subBlast;
+window.openSide = openSide; window.closeSide = closeSide; window.openSettings = openSettings;
+window.toggleFP = toggleFP; window.newGame = newGame; window.exitToMenu = exitToMenu;
+window.upgGunInShop = upgGunInShop;
 window.startGame = startGame; window.openGunshop = openGunshop; window.buyGun = buyGun;
-window.__game = { state, cars, cops, action, TRAFFIC, PEDES, player, camera, startGame, openGunshop, buyGun, openTuning, payTune, scrapCar, openPhone, wellEvent, openFightMenu, startFight, helpMom, subBlast, applyCheat, callCar, Snd, RADIO, playerMesh, goose, toggleSound, cycleRadio };
+window.__game = { state, cars, cops, action, TRAFFIC, PEDES, player, camera, startGame, toggleFP, openGunshop, buyGun, openTuning, payTune, scrapCar, openPhone, wellEvent, openFightMenu, startFight, helpMom, subBlast, applyCheat, callCar, Snd, RADIO, playerMesh, goose, toggleSound, cycleRadio };
 </script>
 </body>
 </html>
