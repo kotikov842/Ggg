@@ -129,7 +129,7 @@
 
 <div id="menu">
   <h1>🐷 ПЕППА-СИТИ 3D</h1>
-  <p class="mver">v10.0.0 «LIVING CITY»</p>
+  <p class="mver">v11.0.0 «GRAPHICS & WORLD OVERHAUL»</p>
   <p>Большой город · деревня Пяткино · трафик · пешеходы · тюнинг · танк</p>
   <button id="bCont" class="hidden" onclick="startGame()">▶ ПРОДОЛЖИТЬ</button>
   <button onclick="startGame()">▶ ИГРАТЬ</button>
@@ -1536,6 +1536,7 @@ function loop(now) {
   if (!state.alive) { renderer.render(scene, camera); return; }
   V8.tick(dt, now);
   V10.tick(dt, now);
+  V11.tick(dt, now);
 
   shootCd -= dt;
   if (firing && shootCd <= 0) {
@@ -4264,6 +4265,594 @@ const V10 = (function () {
 })();
 window.V10 = V10;
 
+/* ================================================================
+   ==== V11 «GRAPHICS & WORLD OVERHAUL»                            ====
+   ==== небо/облака/свет, город (подъезды, вент, витрины, дворы),  ====
+   ==== Пяткино, завод, магазины, военная часть, дороги, детали.   ====
+   ==== Работает поверх v8/v9/v10, механики не трогает.            ====
+   ================================================================ */
+const V11 = (function () {
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const nearRoad = (v) => grid.some(g => Math.abs(g - v) < 7.5);
+  const free = (x, z, r) => !blocked(x, z, r) && !nearRoad(x) && !nearRoad(z);
+  const FLAT = () => new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
+  const FLATX = () => new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, Math.PI / 2, 0));
+
+  /* ---------- ИНСТАНС-ХЕЛПЕР ---------- */
+  function makeIM(geo, mat, spots, fn) {
+    if (!spots.length) return null;
+    fn = fn || {};
+    const im = new THREE.InstancedMesh(geo, mat, spots.length);
+    const mtx = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const e = new THREE.Euler();
+    for (let i = 0; i < spots.length; i++) {
+      if (fn.quat) q.copy(fn.quat(spots[i], i));
+      else { e.set(0, fn.rot ? fn.rot(spots[i], i) : 0, 0); q.setFromEuler(e); }
+      mtx.compose(new THREE.Vector3(spots[i][0], spots[i][1], spots[i][2]), q,
+        new THREE.Vector3(fn.sx || 1, fn.sy || 1, fn.sz || 1));
+      im.setMatrixAt(i, mtx);
+    }
+    scene.add(im);
+    return im;
+  }
+
+  /* ---------- НЕБО: градиентный купол + облака (InstancedMesh) ---------- */
+  let skyDome = null, cloudsIM = null;
+  const cloudData = [];
+  function buildSky() {
+    const c = document.createElement('canvas'); c.width = 32; c.height = 256;
+    const g = c.getContext('2d');
+    try {
+      const gr = g.createLinearGradient(0, 0, 0, 256);
+      gr.addColorStop(0, '#2f6fd0'); gr.addColorStop(0.55, '#7db4e8'); gr.addColorStop(0.8, '#bfe0f5'); gr.addColorStop(1, '#dff0fa');
+      g.fillStyle = gr; g.fillRect(0, 0, 32, 256);
+    } catch (e) {}
+    const t = new THREE.CanvasTexture(c);
+    skyDome = new THREE.Mesh(new THREE.SphereGeometry(480, 20, 14),
+      new THREE.MeshBasicMaterial({ map: t, side: THREE.BackSide, fog: false, depthWrite: false }));
+    skyDome.renderOrder = -10;
+    scene.add(skyDome);
+    cloudsIM = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0),
+      new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x555555, transparent: true, opacity: 0.92 }), 22);
+    for (let i = 0; i < 22; i++) {
+      cloudData.push({ x: rnd(-230, 230), y: rnd(52, 88), z: rnd(-230, 230), s: rnd(5, 13), v: rnd(0.6, 1.6) });
+    }
+    scene.add(cloudsIM);
+  }
+  function updateClouds(dt) {
+    const mtx = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const p = new THREE.Vector3();
+    const sc = new THREE.Vector3();
+    for (let i = 0; i < cloudData.length; i++) {
+      const c = cloudData[i];
+      c.x += c.v * dt;
+      if (c.x > 245) c.x = -245;
+      p.set(c.x, c.y, c.z);
+      sc.set(c.s, c.s * 0.32, c.s * 0.62);
+      mtx.compose(p, q, sc);
+      cloudsIM.setMatrixAt(i, mtx);
+    }
+    cloudsIM.instanceMatrix.needsUpdate = true;
+  }
+
+  /* ---------- СВЕТ: цвет солнца/купола по времени суток + ночные свечения ---------- */
+  const glowMats = [];
+  function glowMat(color, emissiveNight) {
+    const m = new THREE.MeshLambertMaterial({ color });
+    m.emissiveNightHex = emissiveNight;
+    glowMats.push(m);
+    return m;
+  }
+  const cNight = new THREE.Color(0x7c92c8), cDusk = new THREE.Color(0xffab5e), cDay = new THREE.Color(0xfff0d8);
+  const domeNight = new THREE.Color(0x39456e), domeDusk = new THREE.Color(0xc98a5f), domeDay = new THREE.Color(0xffffff);
+  const horNight = new THREE.Color(0x1a2340), horDusk = new THREE.Color(0xe8a06a), horDay = new THREE.Color(0xcfe6f5);
+  const tmpC = new THREE.Color(), tmpH = new THREE.Color();
+  function onDayNight(dl) {
+    if (!skyDome) return;
+    if (dl < 0.3) { tmpC.copy(domeNight); tmpH.copy(horNight); }
+    else if (dl < 0.55) {
+      const k = (dl - 0.3) / 0.25;
+      tmpC.copy(domeNight).lerp(domeDusk, k); tmpH.copy(horNight).lerp(horDusk, k);
+    } else {
+      const k = clamp((dl - 0.55) / 0.3, 0, 1);
+      tmpC.copy(domeDusk).lerp(domeDay, k); tmpH.copy(horDusk).lerp(horDay, k);
+    }
+    skyDome.material.color.copy(tmpC);
+    scene.background.copy(tmpH);
+    scene.fog.color.copy(tmpH);
+    if (dl < 0.3) sun.color.copy(cNight);
+    else if (dl < 0.55) sun.color.copy(cNight).lerp(cDusk, (dl - 0.3) / 0.25);
+    else sun.color.copy(cDusk).lerp(cDay, clamp((dl - 0.55) / 0.3, 0, 1));
+    const night = dl < 0.35;
+    for (const m of glowMats) m.emissive.setHex(night ? m.emissiveNightHex : 0x000000);
+  }
+
+  /* ---------- ГОРОД: подъезды, венты, витрины ---------- */
+  const seenB = new Set();
+  const yardSpots = [];
+  function cityDetail() {
+    const canopyMat = new THREE.MeshLambertMaterial({ color: 0x8c2f2f });
+    const porchMat = new THREE.MeshLambertMaterial({ color: 0x9aa0a6 });
+    const ventMat = new THREE.MeshLambertMaterial({ color: 0x707880 });
+    const mailMat = glowMat(0x2f5fb0, 0x1a3060);
+    const winMat = glowMat(0xdfe8f0, 0xffe9a0);
+    let porches = 0, vents = 0, fronts = 0;
+    for (const m of scene.children.slice()) {
+      const geo = m.geometry;
+      if (!geo || geo.type !== 'BoxGeometry' || !m.material || !m.material.map) continue;
+      const p = m.position;
+      if (p.y < 2 || Math.abs(p.x) > 215 || Math.abs(p.z) > 215) continue;
+      const w = geo.parameters.width, d = geo.parameters.depth, h = geo.parameters.height;
+      if (w < 10 || d < 8 || h < 8) continue;
+      if (seenB.has(p.x + '|' + p.z)) continue;
+      seenB.add(p.x + '|' + p.z);
+      for (let k = 0; k < 3 && vents < 60; k++) {
+        box(rnd(0.8, 1.6), 0.5, rnd(0.8, 1.6), 0, p.x + rnd(-w / 3, w / 3), h + 0.6, p.z + rnd(-d / 3, d / 3), null).material = ventMat;
+        vents++;
+      }
+      if (porches < 22) {
+        porches++;
+        box(2.4, 0.16, 1.3, 0, p.x, 2.65, p.z + d / 2 + 0.6, null).material = canopyMat;
+        box(0.14, 2.6, 0.14, 0, p.x - 1.05, 1.3, p.z + d / 2 + 1.1, null).material = porchMat;
+        box(0.14, 2.6, 0.14, 0, p.x + 1.05, 1.3, p.z + d / 2 + 1.1, null).material = porchMat;
+        box(1.8, 0.14, 0.9, 0, p.x, 0.07, p.z + d / 2 + 0.75, null).material = porchMat;
+        box(0.7, 0.9, 0.35, 0, p.x + 1.9, 1.5, p.z + d / 2 + 0.6, null).material = mailMat;
+        box(0.09, 1.1, 0.09, 0, p.x + 1.9, 0.55, p.z + d / 2 + 0.6, null).material = porchMat;
+        yardSpots.push([p.x - w / 2 - 4, p.z + d / 2 + 4], [p.x + w / 2 + 4, p.z + d / 2 + 4], [p.x + w / 2 + 4, p.z - d / 2 - 4]);
+      }
+      if (fronts < 9 && h >= 10) {
+        fronts++;
+        const aw = document.createElement('canvas'); aw.width = 64; aw.height = 64;
+        const ag = aw.getContext('2d');
+        try {
+          for (let sx = 0; sx < 8; sx++) { ag.fillStyle = sx % 2 ? '#e8e2d8' : '#b8363f'; ag.fillRect(sx * 8, 0, 8, 64); }
+        } catch (e) {}
+        const awn = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.1, 1.5),
+          new THREE.MeshLambertMaterial({ map: new THREE.CanvasTexture(aw) }));
+        awn.position.set(p.x, 3.15, p.z + d / 2 + 1.0); scene.add(awn);
+        const shopWin = new THREE.Mesh(new THREE.BoxGeometry(4.4, 1.7, 0.12), winMat);
+        shopWin.position.set(p.x, 1.6, p.z + d / 2 + 0.07); scene.add(shopWin);
+        const shelfM = new THREE.MeshLambertMaterial({ color: 0x6b4a2f });
+        box(0.9, 1.3, 0.4, 0, p.x - 1.1, 1.15, p.z + d / 2 - 0.9, null).material = shelfM;
+        box(0.9, 1.3, 0.4, 0, p.x + 1.1, 1.15, p.z + d / 2 - 0.9, null).material = shelfM;
+      }
+    }
+  }
+
+  /* ---------- ДВОРЫ: кусты, клумбы, заборы, парковки, площадка ---------- */
+  function cityYards() {
+    const spots = yardSpots.filter(s => free(s[0], s[1], 1.6)).slice(0, 40);
+    const bushSpots = [], bedSpots = [], flowerSpots = [], fenceSpots = [];
+    for (const s of spots) {
+      if (Math.random() < 0.75) bushSpots.push([s[0] + rnd(-1.5, 1.5), rnd(0.4, 0.6), s[1] + rnd(-1.5, 1.5)]);
+      if (Math.random() < 0.5) { bedSpots.push([s[0] + rnd(-2, 2), 0.14, s[1] + rnd(-2, 2)]); }
+      if (!nearRoad(s[1] + 2.8)) for (let k = -2; k <= 2; k++) fenceSpots.push([s[0] + k * 1.1, 0.55, s[1] + 2.8]);
+    }
+    for (const b of bedSpots) flowerSpots.push([b[0] + rnd(-0.4, 0.4), 0.34, b[2] + rnd(-0.2, 0.2)]);
+    makeIM(new THREE.IcosahedronGeometry(0.8, 0),
+      new THREE.MeshLambertMaterial({ color: 0x3e7a36 }), bushSpots, { sy: 0.8 });
+    makeIM(new THREE.CylinderGeometry(0.85, 0.85, 0.28, 8),
+      new THREE.MeshLambertMaterial({ color: 0x4a3626 }), bedSpots, {});
+    makeIM(new THREE.SphereGeometry(0.15, 6, 5),
+      new THREE.MeshLambertMaterial({ color: 0xe86a92 }), flowerSpots, {});
+    makeIM(new THREE.BoxGeometry(0.14, 1.1, 0.05),
+      new THREE.MeshLambertMaterial({ color: 0x6e5a44 }), fenceSpots, {});
+    /* парковочные линии у припаркованных машин */
+    const lineSpots = [];
+    for (const s of [[-26, 18], [-26, -33], [19, 18], [19, -47], [64, 18], [64, -33], [109, 63], [154, 18], [-71, 63], [-116, 63]]) {
+      lineSpots.push([s[0] - 1.6, 0.065, s[1]], [s[0] + 1.6, 0.065, s[1]]);
+    }
+    makeIM(new THREE.PlaneGeometry(0.16, 4.4),
+      new THREE.MeshBasicMaterial({ color: 0xdadad0 }), lineSpots, { quat: FLATX });
+    /* третья детская площадка (у V10 есть 2) */
+    for (const c of [[70, -40], [-80, -30], [100, 40], [-30, -60]]) {
+      if (free(c[0], c[1], 7)) { buildPlayground(c[0], c[1]); break; }
+    }
+  }
+  function buildPlayground(x, z) {
+    const g = new THREE.Group(); g.position.set(x, 0, z); scene.add(g);
+    const sand = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.25, 5.5), new THREE.MeshLambertMaterial({ color: 0xd9c48a }));
+    sand.position.y = 0.12; g.add(sand);
+    const poleM = new THREE.MeshLambertMaterial({ color: 0xc0392b });
+    for (const px of [-1.8, 1.8]) {
+      for (const pz of [-1.4, 1.4]) {
+        const p1 = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 2.6, 6), poleM);
+        p1.position.set(px, 1.3, pz); g.add(p1);
+      }
+    }
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 3.6, 6), poleM);
+    beam.rotation.x = Math.PI / 2; beam.position.set(0, 2.6, 0); g.add(beam);
+    for (const sx of [-0.7, 0.7]) {
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.08, 0.3), new THREE.MeshLambertMaterial({ color: 0x8a5a2b }));
+      seat.position.set(sx, 0.75, 0); g.add(seat);
+      const ch1 = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.7, 0.05), new THREE.MeshLambertMaterial({ color: 0x33383d }));
+      ch1.position.set(sx, 1.65, 0); g.add(ch1);
+    }
+    const slide = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.1, 2.6), new THREE.MeshLambertMaterial({ color: 0x2f6fb0 }));
+    slide.rotation.x = 0.62; slide.position.set(2.1, 0.85, 0); g.add(slide);
+    const slideTop = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.4, 0.9), new THREE.MeshLambertMaterial({ color: 0xc0392b }));
+    slideTop.position.set(2.1, 0.95, -1.3); g.add(slideTop);
+  }
+
+  /* ---------- ПЯТКИНО: сараи, курятник, огороды, дрова, бочки, берёзы, ели ---------- */
+  function villageOverhaul() {
+    const V = VILLAGE;
+    const woodMat = new THREE.MeshLambertMaterial({ color: 0x6b4a2f });
+    const plankMat = new THREE.MeshLambertMaterial({ color: 0x7d5a35 });
+    const picketSpots = [];
+    for (const zz of [-10, 10]) {
+      for (const xx of [V.x - 12, V.x, V.x + 12]) {
+        for (let k = -6; k <= 6; k++) picketSpots.push([xx + k * 1.1, 0.5, zz + 6.4]);
+      }
+    }
+    const sheds = [[V.x - 6, V.z - 16], [V.x + 6, V.z - 16.5], [V.x + 10, V.z + 20.5]];
+    for (const s of sheds) {
+      if (blocked(s[0], s[1], 2.5)) continue;
+      const sh = new THREE.Group(); sh.position.set(s[0], 0, s[1]); scene.add(sh);
+      const body = new THREE.Mesh(new THREE.BoxGeometry(2.8, 1.9, 2.2), plankMat); body.position.y = 0.95; sh.add(body);
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.16, 2.6), woodMat); roof.position.y = 2.0; roof.rotation.z = 0.14; sh.add(roof);
+      solids.push({ x: s[0], z: s[1], hx: 1.6, hz: 1.3, h: 2.2 });
+    }
+    const coopX = V.x + 16, coopZ = V.z - 6;
+    if (!blocked(coopX, coopZ, 3.5)) {
+      const cg = new THREE.Group(); cg.position.set(coopX, 0, coopZ); scene.add(cg);
+      const body = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.8, 2.0), plankMat); body.position.y = 0.9; cg.add(body);
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.14, 2.4), new THREE.MeshLambertMaterial({ color: 0x8c2f2f }));
+      roof.position.y = 1.95; roof.rotation.z = 0.12; cg.add(roof);
+      const hole = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.06), new THREE.MeshLambertMaterial({ color: 0x1a120a }));
+      hole.position.set(0, 0.5, 1.02); cg.add(hole);
+      solids.push({ x: coopX, z: coopZ, hx: 1.5, hz: 1.2, h: 2 });
+      for (let k = 0; k < 7; k++) picketSpots.push([coopX - 3 + k * 1.0, 0.5, coopZ + 2.6]);
+      label('Курятник', coopX, 3.1, coopZ, '#ffd8a8');
+    }
+    const bedSpots = [], topSpots = [];
+    for (const bx of [V.x - 2, V.x + 2, V.x + 6]) {
+      for (let k = 0; k < 3; k++) {
+        const bz = V.z + 14 + k * 1.8;
+        if (blocked(bx, bz, 1.2)) continue;
+        bedSpots.push([bx, 0.18, bz]);
+        topSpots.push([bx, 0.38, bz]);
+      }
+    }
+    makeIM(new THREE.BoxGeometry(1.7, 0.34, 0.8), new THREE.MeshLambertMaterial({ color: 0x3d2c1a }), bedSpots, {});
+    makeIM(new THREE.BoxGeometry(1.5, 0.14, 0.6), new THREE.MeshLambertMaterial({ color: 0x4e8a3a }), topSpots, {});
+    for (let k = -4; k <= 4; k++) picketSpots.push([V.x - 5 + k * 1.3, 0.5, V.z + 19.5]);
+    const logSpots = [];
+    for (const lz of [-8, 8]) {
+      for (let r = 0; r < 3; r++) for (let k = 0; k < 5 - r; k++)
+        logSpots.push([V.x + 5.6, 0.16 + r * 0.26, V.z + lz - 1.1 + k * 0.3]);
+    }
+    makeIM(new THREE.CylinderGeometry(0.13, 0.13, 1.1, 6), plankMat, logSpots, { quat: () => new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, Math.PI / 2)) });
+    for (const b of [[V.x + 8, V.z + 12.5], [V.x - 8, V.z - 13], [V.x + 2, V.z - 14]]) {
+      const bm = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.95, 9), woodMat);
+      bm.position.set(b[0], 0.48, b[1]); scene.add(bm);
+    }
+    box(1.8, 0.1, 0.5, 0, WELL.x - 3.2, 0.45, WELL.z + 2.5, null).material = plankMat;
+    box(1.8, 0.5, 0.08, 0, WELL.x - 3.2, 0.72, WELL.z + 2.75, null).material = plankMat;
+    const birchT = [], birchF = [], spruceF = [];
+    for (let i = 0; i < 44; i++) {
+      const a = rnd(0, Math.PI * 2), r = rnd(26, 48);
+      const x = V.x + Math.cos(a) * r, z = V.z + Math.sin(a) * r;
+      if (!free(x, z, 1.2)) continue;
+      if (Math.random() < 0.55) { birchT.push([x, 1.4, z]); birchF.push([x, 3.1, z]); }
+      else spruceF.push([x, 1.6, z]);
+      if (birchT.length + spruceF.length >= 22) break;
+    }
+    makeIM(new THREE.CylinderGeometry(0.13, 0.16, 2.8, 6),
+      new THREE.MeshLambertMaterial({ color: 0xe8e4dc }), birchT, {});
+    makeIM(new THREE.IcosahedronGeometry(1.2, 0),
+      new THREE.MeshLambertMaterial({ color: 0x5a9a3e }), birchF, { sy: 1.25 });
+    makeIM(new THREE.ConeGeometry(1.15, 3.2, 7),
+      new THREE.MeshLambertMaterial({ color: 0x2f5d33 }), spruceF, {});
+    const path = new THREE.Mesh(new THREE.PlaneGeometry(12, 2.6),
+      new THREE.MeshLambertMaterial({ color: 0x9a7a52 }));
+    path.rotation.x = -Math.PI / 2;
+    path.position.set(V.x + 14, 0.045, V.z);
+    scene.add(path);
+    makeIM(new THREE.BoxGeometry(0.14, 1.1, 0.05), plankMat, picketSpots, {});
+  }
+
+  /* ---------- ЗАВОД: склад, контейнеры, цистерна, погрузка, забор ---------- */
+  function factoryOverhaul() {
+    const F = FACTORY;
+    const concMat = new THREE.MeshLambertMaterial({ color: 0x9aa0a6 });
+    if (!blocked(F.x, F.z - 12, 2) && F.z - 15 > 66.5) {
+      addBuilding(F.x, F.z - 12, 13, 6, 5.5, 0x7d8288);
+      label('СКЛАД', F.x, 7, F.z - 8.5, '#dfe6ec');
+    }
+    for (let k = 0; k < 4; k++)
+      box(0.8, 0.9, 0.8, 0, F.x - 8 + k * 5, 9.45, F.z - 3, null).material = concMat;
+    const contCols = [0x8c2f2f, 0x2f6fb0, 0x3e8a4e];
+    for (let k = 0; k < 3; k++) {
+      const cx = F.x + 8, cz = F.z - 8 + k * 2.6;
+      const cm = new THREE.Mesh(new THREE.BoxGeometry(5.2, 2.4, 2.3), new THREE.MeshLambertMaterial({ color: contCols[k] }));
+      cm.position.set(cx, 1.2, cz); scene.add(cm);
+      if (k === 1) {
+        const cm2 = new THREE.Mesh(new THREE.BoxGeometry(5.2, 2.4, 2.3), new THREE.MeshLambertMaterial({ color: 0xb08a2f }));
+        cm2.position.set(cx, 3.7, cz); scene.add(cm2);
+      }
+    }
+    solids.push({ x: F.x + 8, z: F.z - 5.4, hx: 2.8, hz: 4, h: 5 });
+    const cz2 = F.z + 12;
+    const tank = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.3, 6, 12), new THREE.MeshLambertMaterial({ color: 0xd8d8d0 }));
+    tank.rotation.z = Math.PI / 2; tank.position.set(F.x - 4, 1.7, cz2); scene.add(tank);
+    for (const sx of [-2, 2]) box(0.3, 1.1, 1.6, 0, F.x - 4 + sx, 0.55, cz2, null).material = concMat;
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(9, 0.22, 5.4), concMat);
+    slab.position.set(F.x + 12.5, 0.11, F.z + 8); scene.add(slab);
+    buildTruck(F.x + 12.5, F.z + 7, 0.4);
+    const slabSpots = [];
+    for (let x = F.x - 15; x <= F.x + 15; x += 3.1) {
+      if (Math.abs(x - F.x) < 4) continue;
+      slabSpots.push([x, 1.1, F.z - 16]);
+    }
+    for (let z = F.z - 15; z <= F.z + 15; z += 3.1) {
+      slabSpots.push([F.x - 16, 1.1, z]);
+      slabSpots.push([F.x + 16, 1.1, z]);
+    }
+    makeIM(new THREE.BoxGeometry(3, 2.2, 0.24), new THREE.MeshLambertMaterial({ color: 0xb0aca0 }), slabSpots, {});
+    for (const p of [[F.x - 14, F.z - 14], [F.x + 14, F.z + 14]]) {
+      box(0.22, 6, 0.22, 0, p[0], 3, p[1], null).material = concMat;
+      box(0.8, 0.5, 0.4, 0, p[0], 6.1, p[1], null).material = glowMat(0xfff2b0, 0xffe9a0);
+    }
+    const coneSpots = [[F.x - 3, F.z - 17.5], [F.x + 3, F.z - 17.5], [F.x - 1.5, F.z - 19], [F.x + 1.5, F.z - 19], [F.x, F.z - 17]];
+    makeIM(new THREE.ConeGeometry(0.28, 0.7, 7), new THREE.MeshLambertMaterial({ color: 0xe8622a }), coneSpots, {});
+  }
+  function buildTruck(x, z, rotY) {
+    const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = rotY; scene.add(g);
+    const cabM = new THREE.MeshLambertMaterial({ color: 0x2f6fb0 });
+    const boxM = new THREE.MeshLambertMaterial({ color: 0xc8c4ba });
+    const c1 = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.7, 1.8), cabM); c1.position.set(0, 1.35, 1.6); g.add(c1);
+    const c2 = new THREE.Mesh(new THREE.BoxGeometry(2.3, 2.3, 3.6), boxM); c2.position.set(0, 1.65, -1.2); g.add(c2);
+    const wM = new THREE.MeshLambertMaterial({ color: 0x16181c });
+    for (const wx of [-1.05, 1.05]) for (const wz of [1.7, -0.4, -2.2]) {
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.3, 8), wM);
+      w.rotation.z = Math.PI / 2; w.position.set(wx, 0.42, wz); g.add(w);
+    }
+    return g;
+  }
+
+  /* ---------- ВОЕННАЯ ЧАСТЬ: КПП, шлагбаум, казармы, ангар, вышки ---------- */
+  function militaryOverhaul() {
+    const M = MILITARY;
+    const khaki = new THREE.MeshLambertMaterial({ color: 0x4a5a3a });
+    const khakiD = new THREE.MeshLambertMaterial({ color: 0x3c4a2e });
+    const concMat = new THREE.MeshLambertMaterial({ color: 0x9aa0a6 });
+    const slabSpots = [];
+    for (let x = M.x - 16.5; x <= M.x + 16.5; x += 3.1) {
+      if (Math.abs(x - M.x) < 3.5) continue;
+      slabSpots.push([x, 1.1, M.z - 15]);
+    }
+    for (let z = M.z - 14; z <= M.z + 15; z += 3.1) {
+      slabSpots.push([M.x - 17, 1.1, z]);
+      slabSpots.push([M.x + 17, 1.1, z]);
+    }
+    makeIM(new THREE.BoxGeometry(3, 2.2, 0.26), new THREE.MeshLambertMaterial({ color: 0x8a9284 }), slabSpots, {});
+    const boothX = M.x - 4.5, boothZ = M.z - 15.5;
+    const booth = new THREE.Group(); booth.position.set(boothX, 0, boothZ); scene.add(booth);
+    const bb = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.4, 2.4), concMat); bb.position.y = 1.2; booth.add(bb);
+    const bwin = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.9, 0.1), glowMat(0xbfe0f5, 0xffe9a0));
+    bwin.position.set(0, 1.5, 1.22); booth.add(bwin);
+    const broof = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.2, 2.8), khakiD); broof.position.y = 2.5; booth.add(broof);
+    solids.push({ x: boothX, z: boothZ, hx: 1.4, hz: 1.3, h: 2.6 });
+    label('КПП', boothX, 3.6, boothZ, '#ffd83d');
+    box(0.14, 1.1, 0.14, 0, M.x - 3.2, 0.55, M.z - 15.5, null).material = concMat;
+    const barC = document.createElement('canvas'); barC.width = 64; barC.height = 16;
+    const bg2 = barC.getContext('2d');
+    try { for (let k = 0; k < 8; k++) { bg2.fillStyle = k % 2 ? '#d6212a' : '#ffffff'; bg2.fillRect(k * 8, 0, 8, 16); } } catch (e) {}
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.16, 0.16),
+      new THREE.MeshLambertMaterial({ map: new THREE.CanvasTexture(barC) }));
+    bar.position.set(M.x + 0.1, 1.0, M.z - 15.5); scene.add(bar);
+    addBuilding(M.x - 9, M.z + 12, 10, 6, 5, 0x4a5a3a);
+    addBuilding(M.x - 10, M.z - 10, 10, 6, 5, 0x44523a);
+    label('КАЗАРМА', M.x - 9, 6.4, M.z + 15.5, '#dfe6ec');
+    addBuilding(M.x + 13, M.z - 3, 8, 5, 4, 0x3c4a2e);
+    label('СКЛАД', M.x + 13, 5.4, M.z + 0.2, '#dfe6ec');
+    const ang = new THREE.Mesh(new THREE.CylinderGeometry(6, 6, 15, 14, 1, false, 0, Math.PI),
+      new THREE.MeshLambertMaterial({ color: 0x5a6a50, side: THREE.DoubleSide }));
+    ang.rotation.z = Math.PI / 2; ang.rotation.y = Math.PI / 2;
+    ang.position.set(M.x + 6, 0.2, M.z + 11); scene.add(ang);
+    solids.push({ x: M.x + 6, z: M.z + 11, hx: 7.5, hz: 6, h: 6.5 });
+    for (const t of [[M.x - 15, M.z + 5], [M.x + 15, M.z - 11]]) {
+      const tw = new THREE.Group(); tw.position.set(t[0], 0, t[1]); scene.add(tw);
+      for (const lx of [-1, 1]) for (const lz of [-1, 1]) {
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.15, 5.4, 6), khakiD);
+        leg.position.set(lx * 1.1, 2.7, lz * 1.1); tw.add(leg);
+      }
+      const cab = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.8, 2.6), khaki); cab.position.y = 6.3; tw.add(cab);
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(2.2, 1.2, 4), khakiD); roof.position.y = 7.8; roof.rotation.y = Math.PI / 4; tw.add(roof);
+      solids.push({ x: t[0], z: t[1], hx: 1.6, hz: 1.6, h: 8 });
+    }
+    buildTruck(M.x + 3, M.z - 10, 0.1);
+    buildTruck(M.x + 7.5, M.z - 10.5, -0.2);
+    box(9, 0.2, 6, 0, M.x + 5, 0.1, M.z - 10, null).material = concMat;
+    for (const p of [[M.x - 15, M.z - 13], [M.x + 15, M.z + 13]]) {
+      box(0.22, 6.5, 0.22, 0, p[0], 3.25, p[1], null).material = concMat;
+      box(0.9, 0.5, 0.4, 0, p[0], 6.6, p[1], null).material = glowMat(0xfff2b0, 0xffe9a0);
+    }
+  }
+
+  /* ---------- МАГАЗИНЫ: витрины, входы, брендовые панели ---------- */
+  function shopsOverhaul() {
+    const winMat = glowMat(0xd8ecf8, 0xffe2a0);
+    const doorMat = new THREE.MeshLambertMaterial({ color: 0x3a2a1e });
+    const concMat = new THREE.MeshLambertMaterial({ color: 0x9aa0a6 });
+    function front(x, z, rotY, brandCol, w) {
+      const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = rotY; scene.add(g);
+      const win = new THREE.Mesh(new THREE.BoxGeometry(w * 0.62, 1.9, 0.14), winMat);
+      win.position.set(-w * 0.14, 1.5, 0); g.add(win);
+      const door = new THREE.Mesh(new THREE.BoxGeometry(1.3, 2.3, 0.14), doorMat);
+      door.position.set(w * 0.3, 1.15, 0); g.add(door);
+      const band = new THREE.Mesh(new THREE.BoxGeometry(w, 0.8, 0.18),
+        new THREE.MeshLambertMaterial({ color: brandCol }));
+      band.position.set(0, 3.6, 0.02); g.add(band);
+      const awn = new THREE.Mesh(new THREE.BoxGeometry(w * 0.9, 0.12, 1.4),
+        new THREE.MeshLambertMaterial({ color: brandCol }));
+      awn.position.set(0, 2.75, 0.7); awn.rotation.x = 0.18; g.add(awn);
+      for (let k = 0; k < 2; k++) {
+        const sh = new THREE.Mesh(new THREE.BoxGeometry(w * 0.4, 1.2, 0.4),
+          new THREE.MeshLambertMaterial({ color: 0x6b4a2f }));
+        sh.position.set(-w * 0.25 + k * w * 0.28, 0.85, -0.8); g.add(sh);
+      }
+      return g;
+    }
+    front(PYAT.x, PYAT.z + 4.05, 0, 0xd6212a, 13);
+    front(MAGNIT.x, MAGNIT.z + 4.05, 0, 0x1d7a3e, 13);
+    front(GUNSHOP.x, GUNSHOP.z + 2.55, 0, 0x282830, 9.5);
+    front(30, 9.05, 0, 0xc8aa28, 4.6);
+    front(-42.45, -7, Math.PI / 2, 0xc8aa28, 4.6);
+    box(11, 0.9, 0.4, 0, 82, 4.6, -17.7, null).material = glowMat(0xd6212a, 0x5a0f14);
+    const spots = [];
+    for (let k = 0; k < 4; k++) {
+      spots.push([PYAT.x - 5 + k * 3.4, 0.065, PYAT.z + 10]);
+      spots.push([PYAT.x - 5 + k * 3.4, 0.065, PYAT.z + 13.6]);
+    }
+    makeIM(new THREE.PlaneGeometry(0.16, 3.2),
+      new THREE.MeshBasicMaterial({ color: 0xdadad0 }), spots, { quat: FLAT });
+    for (let i = 0; i < 6; i++) {
+      const gx = -68 + i * 6;
+      const gate = new THREE.Mesh(new THREE.BoxGeometry(4.6, 2.4, 0.12),
+        new THREE.MeshLambertMaterial({ color: 0x5a6470 }));
+      gate.position.set(gx, 1.2, 27.45); scene.add(gate);
+      box(6.4, 0.18, 1.1, 0, gx, 3.1, 27.1, null).material = concMat;
+    }
+    const urnSpots = [[PYAT.x + 7, PYAT.z + 5.5], [MAGNIT.x - 7, MAGNIT.z + 5.5], [GUNSHOP.x + 5, GUNSHOP.z + 3.5], [-2, 18.5], [2, -14.5]];
+    makeIM(new THREE.CylinderGeometry(0.3, 0.24, 0.75, 8),
+      new THREE.MeshLambertMaterial({ color: 0x3c4650 }), urnSpots, {});
+  }
+
+  /* ---------- ДОРОГИ: люки, ливнёвки, заплатки, зебры, щиты, провода ---------- */
+  function roadsOverhaul() {
+    const manSpots = [], drainSpots = [], patchSpots = [];
+    for (let i = 0; i < grid.length; i++) {
+      for (let k = 0; k < 3; k++) {
+        const along = rnd(-205, 205), off = rnd(-3, 3);
+        if (Math.random() < 0.5) manSpots.push([grid[i] + off, 0.068, along]);
+        else manSpots.push([along, 0.068, grid[i] + off]);
+        const dOff = (Math.random() < 0.5 ? -1 : 1) * 3.9;
+        if (Math.random() < 0.5) drainSpots.push([grid[i] + dOff, 0.066, rnd(-200, 200)]);
+        else drainSpots.push([rnd(-200, 200), 0.066, grid[i] + dOff]);
+      }
+      for (let k = 0; k < 3; k++) {
+        const along = rnd(-200, 200), off = rnd(-2.5, 2.5);
+        if (Math.random() < 0.5) patchSpots.push([grid[i] + off, 0.064, along]);
+        else patchSpots.push([along, 0.064, grid[i] + off]);
+      }
+    }
+    makeIM(new THREE.CylinderGeometry(0.55, 0.55, 0.05, 10),
+      new THREE.MeshLambertMaterial({ color: 0x3a3f45 }), manSpots, {});
+    makeIM(new THREE.BoxGeometry(0.7, 0.05, 0.3),
+      new THREE.MeshLambertMaterial({ color: 0x555c64 }), drainSpots, {});
+    makeIM(new THREE.PlaneGeometry(2.2, 1.4),
+      new THREE.MeshLambertMaterial({ color: 0x2e2e34 }), patchSpots, { quat: FLAT });
+    const zebraSpots = [];
+    for (const gx of [-75, 105]) {
+      for (let k = -3; k <= 3; k++) zebraSpots.push([gx + k * 1.7, 0.072, 60 - 7.2]);
+    }
+    makeIM(new THREE.PlaneGeometry(0.8, 5.5),
+      new THREE.MeshBasicMaterial({ color: 0xe8e8e0, side: THREE.DoubleSide }), zebraSpots, { quat: FLAT });
+    billboard('СЫРОК — ТРИ РУБЛЯ!', -8, 66, '#ffd83d', '#d6212a');
+    billboard('КУПИМ МЕТЛЫ ДОРОГО', -60, 40, '#0f0', '#222a22');
+    billboard('ГРЕЧКА КРУПНОЙ ФАСОВКОЙ', 100, 50, '#ffe27a', '#3a5a2a');
+    const poleMat = new THREE.MeshLambertMaterial({ color: 0x5a5f66 });
+    const px0 = 15 + 7.2, pz0 = -30;
+    for (let k = 0; k < 4; k++) box(0.16, 6.4, 0.16, 0, px0 + k * 14, 3.2, pz0, null).material = poleMat;
+    for (let k = 0; k < 3; k++) {
+      for (const wy of [5.9, 5.6]) {
+        const pts = [];
+        for (let s = 0; s <= 8; s++) {
+          const tt = s / 8;
+          pts.push(new THREE.Vector3(px0 + k * 14 + tt * 14, wy - Math.sin(tt * Math.PI) * 0.55, pz0));
+        }
+        const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),
+          new THREE.LineBasicMaterial({ color: 0x22262a }));
+        scene.add(line);
+      }
+    }
+  }
+
+  /* ---------- МЕЛОЧИ: велосипеды, ларьки, леса ---------- */
+  function streetLife() {
+    const frameM = new THREE.MeshLambertMaterial({ color: 0xc0392b });
+    const tireM = new THREE.MeshLambertMaterial({ color: 0x16181c });
+    for (const b of [[6, -14.5, 0.4], [-4, 19.5, -0.3], [PYAT.x - 8, PYAT.z + 5, 1.2]]) {
+      if (blocked(b[0], b[1], 1)) continue;
+      const g = new THREE.Group(); g.position.set(b[0], 0, b[1]); g.rotation.y = b[2]; g.rotation.z = 0.12; scene.add(g);
+      for (const wx of [-0.55, 0.55]) {
+        const w = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.05, 6, 12), tireM);
+        w.position.set(wx, 0.36, 0); g.add(w);
+      }
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.06, 0.06), frameM);
+      bar.position.set(0, 0.62, 0); g.add(bar);
+      const wheel2 = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.5, 0.06), frameM);
+      wheel2.position.set(0.2, 0.75, 0); g.add(wheel2);
+      const sad = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.07, 0.12), new THREE.MeshLambertMaterial({ color: 0x22262a }));
+      sad.position.set(-0.25, 0.8, 0); g.add(sad);
+    }
+    for (const s of [[-16, 68, 'ШАУРМА'], [44, 68, 'СЕМЕЧКИ']]) {
+      if (blocked(s[0], s[1], 2.5)) continue;
+      const g = new THREE.Group(); g.position.set(s[0], 0, s[1]); scene.add(g);
+      const body = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.1, 1.8), new THREE.MeshLambertMaterial({ color: 0xd8b13a }));
+      body.position.y = 1.05; g.add(body);
+      const win = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.8, 0.1), glowMat(0xffe2a0, 0xffd870));
+      win.position.set(0, 1.4, 0.92); g.add(win);
+      const awn = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.12, 1.0), new THREE.MeshLambertMaterial({ color: 0x8c2f2f }));
+      awn.position.set(0, 2.3, 0.7); awn.rotation.x = 0.2; g.add(awn);
+      label(s[2], s[0], 3.2, s[1], '#fff');
+    }
+    const scX = 33, scZ = -9;
+    if (!blocked(scX, scZ, 3)) {
+      const poleM = new THREE.MeshLambertMaterial({ color: 0x8a6f52 });
+      for (const lx of [-1.6, 1.6]) for (const lz of [-1.2, 1.2])
+        box(0.14, 7, 0.14, 0, scX + lx, 3.5, scZ + lz, null).material = poleM;
+      for (const ly of [2.2, 4.6]) {
+        box(3.6, 0.1, 2.8, 0, scX, ly, scZ, null).material = poleM;
+        box(0.08, 0.08, 2.8, 0, scX - 1.6, ly + 0.9, scZ, null).material = poleM;
+        box(0.08, 0.08, 2.8, 0, scX + 1.6, ly + 0.9, scZ, null).material = poleM;
+      }
+    }
+  }
+
+  /* ---------- ИНИЦИАЛИЗАЦИЯ ---------- */
+  let inited = false;
+  function init() {
+    if (inited) return { skipped: true };
+    inited = true;
+    buildSky();
+    cityDetail();
+    cityYards();
+    villageOverhaul();
+    factoryOverhaul();
+    militaryOverhaul();
+    shopsOverhaul();
+    roadsOverhaul();
+    streetLife();
+    const _udn = V8.updateDayNight;
+    V8.updateDayNight = function () {
+      const dl = _udn();
+      onDayNight(dl);
+      return dl;
+    };
+    return {
+      buildings: seenB.size,
+      glow: glowMats.length,
+      clouds: cloudData.length,
+    };
+  }
+  const info = init();
+
+  function tick(dt, now) {
+    if (skyDome) skyDome.position.set(camera.position.x, 0, camera.position.z);
+    if (cloudsIM) updateClouds(dt);
+  }
+
+  return { tick, onDayNight, info, buildPlayground };
+})();
+window.V11 = V11;
+
+
 
 
 /* ======= ЭКСПОРТ ДЛЯ ТЕСТОВ / onclick ======= */
@@ -4279,7 +4868,7 @@ window.upgGunInShop = upgGunInShop;
 window.startGame = startGame; window.openGunshop = openGunshop; window.buyGun = buyGun;
 window.v10buy = V10.buy; window.v10accept = V10.accept;
 window.v10ride = V10.ride; window.v10talk = V10.talk;
-window.__game = { state, cars, cops, V8, V9VIS, V10, scene, solids, action, TRAFFIC, PEDES, player, camera, startGame, toggleFP, openGunshop, buyGun, openTuning, payTune, scrapCar, openPhone, wellEvent, openFightMenu, startFight, helpMom, subBlast, applyCheat, callCar, Snd, RADIO, playerMesh, goose, toggleSound, cycleRadio };
+window.__game = { state, cars, cops, V8, V9VIS, V10, V11, scene, solids, action, TRAFFIC, PEDES, player, camera, startGame, toggleFP, openGunshop, buyGun, openTuning, payTune, scrapCar, openPhone, wellEvent, openFightMenu, startFight, helpMom, subBlast, applyCheat, callCar, Snd, RADIO, playerMesh, goose, toggleSound, cycleRadio };
 </script>
 </body>
 </html>
