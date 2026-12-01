@@ -62,7 +62,10 @@
   #bPhone{right:16px;top:calc(6px + env(safe-area-inset-top))}
   #bSound{right:72px;top:calc(6px + env(safe-area-inset-top))}
   .hidden{display:none!important}
-  #overlay{position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:25;display:flex;align-items:center;
+  .warn2{background:#c0392b!important;color:#fff}
+  #menu button.small{font-size:16px;padding:10px 26px}
+
+  #overlay{position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:45;display:flex;align-items:center;
     justify-content:center;padding:12px}
   #panel{background:#fff;border-radius:14px;padding:14px 16px;max-width:340px;width:92%;max-height:86vh;
     overflow:auto;color:#222;box-shadow:0 8px 30px rgba(0,0,0,.6)}
@@ -124,7 +127,10 @@
 <div id="menu">
   <h1>🐷 ПЕППА-СИТИ 3D</h1>
   <p>Большой город · деревня Пяткино · трафик · пешеходы · тюнинг · танк</p>
+  <button id="bCont" class="hidden" onclick="startGame()">▶ ПРОДОЛЖИТЬ</button>
   <button onclick="startGame()">▶ ИГРАТЬ</button>
+  <button onclick="menuNewGame()">🆕 НОВАЯ ИГРА</button>
+  <button onclick="menuSettings()">⚙ НАСТРОЙКИ</button>
 </div>
 
 <script src="three.min.js"></script>
@@ -742,6 +748,7 @@ function shoot() {
   if (state.cheatAmmoT <= 0) state.ammo[state.gun]--;
   updateHUD();
   Snd.shoot(state.gun);
+  V8.onShot();
   const targets = [];
   if (buba.alive) targets.push(bubaHit);
   if (goose.active) targets.push(gooseHit);
@@ -1362,6 +1369,8 @@ function action() {
   if (state.fight) { helpMom(); return; }
   if (state.fightCd <= 0 && MOM.position.distanceTo(player.position) < 18) { openFightMenu(); return; }
   if (WELL.distanceTo(player.position) < 5) { wellEvent(); return; }
+  if (V8.nearGarage()) { V8.openGarage(); return; }
+  if (V8.nearRace()) { V8.tryRace(); return; }
   for (const s of SHOPS)
     if (s.cool <= 0 && s.p.distanceTo(player.position) < 10) { state.robbing = { s, t: 0 }; return; }
 }
@@ -1516,6 +1525,7 @@ function loop(now) {
     return;
   }
   if (!state.alive) { renderer.render(scene, camera); return; }
+  V8.tick(dt, now);
 
   shootCd -= dt;
   if (firing && shootCd <= 0) {
@@ -1749,19 +1759,7 @@ function loop(now) {
       tc.g.rotation.y = tc.dir > 0 ? 0 : Math.PI;
     }
   }
-  for (const n of PEDES) {
-    n.t -= dt;
-    if (n.t <= 0) { n.t = 2 + Math.random() * 3; n.dir = Math.random() * Math.PI * 2; }
-    n.knockT -= dt;
-    n.g.position.y = Math.max(0, n.g.position.y - dt);
-    if (n.knockT <= 0) {
-      const nx = n.g.position.x + Math.sin(n.dir) * 1.4 * dt;
-      const nz = n.g.position.z + Math.cos(n.dir) * 1.4 * dt;
-      if (blocked(nx, nz, 0.5)) n.dir = Math.random() * Math.PI * 2;
-      else { n.g.position.x = nx; n.g.position.z = nz; }
-      n.g.rotation.y = n.dir;
-    }
-  }
+  V8.pedes(dt);
   if (state.fight) {
     const f = state.fight; f.t += dt;
     const mid = new THREE.Vector3(FACTORY.x + 12, 0, FACTORY.z + 11.5);
@@ -1878,6 +1876,1313 @@ bSide.addEventListener('mousedown', openSide);
 bView.addEventListener('touchstart', e => { e.preventDefault(); toggleFP(); });
 bView.addEventListener('mousedown', toggleFP);
 
+
+/* ================================================================
+   ==== V8 «ГОРОД ЖИВЁТ»: сохранения, день/ночь, погода,      ====
+   ==== миссии, мини-карта, гараж, события, гонки, копы       ====
+   ================================================================ */
+const V8 = (function () {
+  const S = { quality: 'med', sens: 1, btn: 1, fx: true, mini: true };
+  const SAVE_KEY = 'peppa_v8_save';
+  const GARAGE_POS = new THREE.Vector3(-45, 0, 36);
+  const RACE_POS = new THREE.Vector3(7, 0, 19);
+  const DAY_LEN = 240;
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const rnd = (a, b) => a + Math.random() * (b - a);
+
+  let owned = [];            // [{name, color, plate, lowered, sub, nitro, tuneLvl}]
+  let ownedSpawn = null;     // заспавненная машина из гаража
+  const C = { scans: 0, shells: 0, shop: 0, fightWins: 0 };   // счётчики
+  const mstate = {};         // прогресс миссий
+  let missionsDone = {};     // id -> true
+  let ach = {};              // id -> true
+  let secretsDone = [];      // индексы собранных секретиков
+  let curMission = null, curStage = 0;
+  let dayT = 0.35;
+  let mapMarker = null;
+  let job = null;            // случайная подработка
+  let panicT = 0; const panicPos = new THREE.Vector3();
+  let escT = 0, copCarTimer = 0;
+  const copCars = [];
+  const breaks = [];         // сломанные/редкие машины-события
+
+  /* ---------- СОХРАНЕНИЯ ---------- */
+  function saveGame(silent) {
+    try {
+      const d = {
+        v: 8,
+        st: {
+          money: state.money, hp: state.hp, hunger: state.hunger, wanted: state.wanted,
+          gun: state.gun, ammo: state.ammo, broom: state.broom, buckwheat: state.buckwheat,
+          condensed: state.condensed, egg: state.egg, gunLvl: state.gunLvl, stats: state.stats
+        },
+        pos: [player.position.x, player.position.y, player.position.z],
+        yaw: yaw, dayT: dayT,
+        driving: state.driving ? state.driving.name : null,
+        owned: owned, mstate: mstate, missionsDone: missionsDone, ach: ach,
+        secrets: secretsDone, counters: C, settings: S
+      };
+      localStorage.setItem(SAVE_KEY, JSON.stringify(d));
+      if (!silent) toast('💾 Игра сохранена');
+    } catch (e) {}
+  }
+  function wipeSave() { try { localStorage.removeItem(SAVE_KEY); } catch (e) {} }
+  function hasSave() { try { return !!localStorage.getItem(SAVE_KEY); } catch (e) { return false; } }
+  function loadGame() {
+    let d = null;
+    try { d = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); } catch (e) {}
+    if (!d || d.v !== 8) return false;
+    const st = d.st || {};
+    ['money', 'hp', 'hunger', 'wanted', 'gun', 'broom', 'buckwheat', 'condensed', 'egg'].forEach(k => { if (st[k] !== undefined) state[k] = st[k]; });
+    if (st.ammo) state.ammo = st.ammo;
+    if (st.gunLvl) state.gunLvl = st.gunLvl;
+    if (st.stats) state.stats = st.stats;
+    if (d.pos) player.position.set(d.pos[0], d.pos[1], d.pos[2]);
+    if (typeof d.yaw === 'number') yaw = d.yaw;
+    if (typeof d.dayT === 'number') dayT = d.dayT;
+    owned = Array.isArray(d.owned) ? d.owned : [];
+    Object.assign(mstate, d.mstate || {});
+    missionsDone = d.missionsDone || {};
+    ach = d.ach || {};
+    secretsDone = Array.isArray(d.secrets) ? d.secrets : [];
+    if (d.counters) Object.assign(C, d.counters);
+    if (d.settings) Object.assign(S, d.settings);
+    applySettings(true);
+    if (owned.length) spawnOwned(owned[0]);
+    if (d.driving) {
+      const car = cars.find(c => c.name === d.driving && !c.scrapped);
+      if (car) {
+        state.driving = car;
+        player.position.set(car.g.position.x, 0, car.g.position.z);
+      }
+    }
+    syncOwnedTune();
+    toast('💾 Прогресс загружен: $' + state.money);
+    return true;
+  }
+  function syncOwnedTune() {
+    if (!ownedSpawn) return;
+    const o = owned.find(x => x.name === ownedSpawn.name);
+    if (o) { o.lowered = !!ownedSpawn.lowered; o.sub = !!ownedSpawn.subwoofer; o.nitro = !!ownedSpawn.nitro; o.tuneLvl = ownedSpawn.tuneLvl || 0; }
+  }
+
+  /* ---------- НАСТРОЙКИ / ГРАФИКА ---------- */
+  function applySettings(silent) {
+    try {
+      const pr = S.quality === 'low' ? 1 : S.quality === 'high' ? Math.min(devicePixelRatio, 2) : Math.min(devicePixelRatio, 1.5);
+      renderer.setPixelRatio(pr);
+      scene.fog.far = S.quality === 'low' ? 260 : S.quality === 'high' ? 460 : 350;
+      camera.far = scene.fog.far + 200; camera.updateProjectionMatrix();
+      const bs = document.querySelectorAll ? document.querySelectorAll('.btn') : [];
+      for (const b of bs) b.style.zoom = S.btn;
+      stick.style.zoom = S.btn;
+      const me = document.getElementById('mini');
+      if (me) me.style.display = S.mini ? 'block' : 'none';
+      if (rainPts) rainPts.visible = S.fx && S.quality !== 'low' && weather === 'rain';
+    } catch (e) {}
+    if (!silent) saveGame(true);
+  }
+
+  /* ---------- МЕНЮ ---------- */
+  function menuShow() {
+    const b = document.getElementById('bCont');
+    if (!b) return;
+    if (hasSave()) {
+      let d = null; try { d = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) {}
+      b.classList.remove('hidden');
+      b.textContent = '▶ ПРОДОЛЖИТЬ ($' + (d && d.st ? d.st.money : 0) + ' · миссий: ' + Object.keys(d && d.missionsDone ? d.missionsDone : {}).length + ')';
+    } else b.classList.add('hidden');
+  }
+  function menuNewGame() {
+    if (!hasSave()) { wipeSave(); location.reload(); return; }
+    panel.innerHTML = '<h2>🆕 Новая игра</h2>' +
+      '<p style="font-size:14px">Старый прогресс (деньги, машины, миссии) будет удалён. Точно начать заново?</p>' +
+      '<button class="warn2" onclick="V8doWipe()">Да, удалить прогресс</button>' +
+      '<button class="close" onclick="closeOverlay()">Отмена</button>';
+    overlay.classList.remove('hidden');
+  }
+  function V8doWipe() { wipeSave(); location.reload(); }
+
+  /* ---------- ДЕНЬ / НОЧЬ ---------- */
+  const skyDay = new THREE.Color(0x6eaaff), skyNight = new THREE.Color(0x0a0e22);
+  const skyDusk = new THREE.Color(0xe8925a);
+  const lampMat = new THREE.MeshLambertMaterial({ color: 0xfff2c0, emissive: 0x000000 });
+  const lights = [];
+  const ambient = scene.children.find(o => o.isAmbientLight) || new THREE.AmbientLight(0xffffff, 0.65);
+  function isNight() { return dayT < 0.22 || dayT > 0.8; }
+  (function buildLamps() {
+    for (let i = 0; i < grid.length; i += 2)
+      for (let j = 0; j < grid.length; j += 2) {
+        const x = grid[i] + 7.5, z = grid[j] + 7.5;
+        if (blocked(x, z, 1.5)) continue;
+        box(0.18, 6, 0.18, 0x3a3f45, x, 3, z);
+        box(1.6, 0.22, 0.5, lampMat, x + 0.7, 6, z);
+        lights.push(1);
+      }
+  })();
+  function updateDayNight() {
+    dayT = (dayT % 1);
+    const dl = clamp(Math.sin((dayT - 0.25) * Math.PI * 2) * 1.4 + 0.5, 0, 1);
+    const sky = new THREE.Color();
+    if (dl > 0.45) sky.copy(skyNight).lerp(skyDusk, clamp((dl - 0.45) / 0.25, 0, 1));
+    else if (dl > 0.2) sky.copy(skyDusk).lerp(skyDay, clamp((dl - 0.2) / 0.25, 0, 1));
+    else sky.copy(skyDay);
+    if (weather === 'fog') sky.lerp(new THREE.Color(0x9aa4ac), 0.5);
+    scene.background.copy(sky);
+    scene.fog.color.copy(sky);
+    scene.children.forEach(() => {});
+    ambient.intensity = 0.3 + dl * 0.4;
+    sun.intensity = 0.15 + dl * 0.75;
+    lampMat.emissive.setHex(dl < 0.35 ? 0xffe9a0 : 0x000000);
+    return dl;
+  }
+
+  /* ---------- ПОГОДА ---------- */
+  let weather = 'clear', weatherT = 45;
+  let rainPts = null;
+  const RAIN_N = 180;
+  (function buildRain() {
+    const geo = new THREE.BufferGeometry();
+    const pos = new Float32Array(RAIN_N * 3);
+    for (let i = 0; i < RAIN_N; i++) {
+      pos[i * 3] = rnd(-45, 45); pos[i * 3 + 1] = rnd(0, 30); pos[i * 3 + 2] = rnd(-45, 45);
+    }
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    rainPts = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xa8c4e0, size: 0.16, transparent: true, opacity: 0.65 }));
+    rainPts.visible = false;
+    scene.add(rainPts);
+  })();
+  function updateWeather(dt) {
+    weatherT -= dt;
+    if (weatherT <= 0) {
+      const r = Math.random();
+      weather = r < 0.6 ? 'clear' : r < 0.85 ? 'rain' : 'fog';
+      weatherT = rnd(40, 90);
+      if (weather === 'rain') toast('🌧 Начался дождь...');
+      else if (weather === 'fog') toast('🌫 Опустился туман');
+      else toast('☀ Прояснилось');
+      rainPts.visible = weather === 'rain' && S.fx && S.quality !== 'low';
+    }
+    if (weather === 'fog') { scene.fog.near = 8; scene.fog.far = Math.min(scene.fog.far, 110); }
+    else scene.fog.near = 150;
+    if (rainPts.visible) {
+      const p = rainPts.geometry.attributes.position;
+      const arr = p.array;
+      for (let i = 0; i < RAIN_N; i++) {
+        arr[i * 3 + 1] -= 32 * dt;
+        if (arr[i * 3 + 1] < 0) {
+          arr[i * 3] = player.position.x + rnd(-45, 45);
+          arr[i * 3 + 1] = rnd(22, 30);
+          arr[i * 3 + 2] = player.position.z + rnd(-45, 45);
+        }
+      }
+      p.needsUpdate = true;
+    }
+  }
+
+  /* ======= ПЕШЕХОДЫ: умное поведение (v8) ======= */
+  function pedePanic(n, px, pz) {
+    if (!n || n.panicT > 0) return;
+    n.panicT = 5 + Math.random() * 3;
+    const dx = n.g.position.x - px, dz = n.g.position.z - pz;
+    const d = Math.max(0.5, Math.hypot(dx, dz));
+    n.dir = Math.atan2(dx / d, dz / d);
+    n.t = n.panicT;
+    n.speed = 3.2;
+  }
+  function setPedeTarget(n) {
+    for (let tries = 0; tries < 8; tries++) {
+      const ang = Math.random() * Math.PI * 2;
+      const dist = 15 + Math.random() * 35;
+      const tx = n.g.position.x + Math.sin(ang) * dist;
+      const tz = n.g.position.z + Math.cos(ang) * dist;
+      if (Math.abs(tx) > 215 || Math.abs(tz) > 215) continue;
+      if (blocked(tx, tz, 0.6)) continue;
+      n.tx = tx; n.tz = tz; n.dir = Math.atan2(tx - n.g.position.x, tz - n.g.position.z);
+      return;
+    }
+    n.dir = Math.random() * Math.PI * 2;
+    n.tx = null;
+  }
+  function updatePedes(dt, now) {
+    const px = player.position.x, pz = player.position.z;
+    const bubaNear = buba.alive && Math.hypot(BUBA.position.x - px, BUBA.position.z - pz) < 14;
+    for (const n of PEDES) {
+      if (n.panicT === undefined) { n.panicT = 0; n.waitT = 0; n.speed = 1.4; setPedeTarget(n); }
+      n.knockT -= dt; n.panicT -= dt;
+      if (n.knockT > 0) { n.g.position.y = Math.max(0, n.g.position.y - dt * 3); continue; }
+      n.g.position.y = Math.max(0, n.g.position.y - dt);
+      const dP = Math.hypot(n.g.position.x - px, n.g.position.z - pz);
+      if (n.panicT > 0) {
+        const nx = n.g.position.x + Math.sin(n.dir) * 3.2 * dt;
+        const nz = n.g.position.z + Math.cos(n.dir) * 3.2 * dt;
+        if (blocked(nx, nz, 0.5)) n.dir += 1.7;
+        else { n.g.position.x = nx; n.g.position.z = nz; }
+        n.g.rotation.y = n.dir;
+        continue;
+      }
+      if (bubaNear && Math.hypot(n.g.position.x - BUBA.position.x, n.g.position.z - BUBA.position.z) < 12) {
+        pedePanic(n, BUBA.position.x, BUBA.position.z);
+        continue;
+      }
+      if (goose.active && Math.hypot(n.g.position.x - GOOSE.position.x, n.g.position.z - GOOSE.position.z) < 10) {
+        pedePanic(n, GOOSE.position.x, GOOSE.position.z);
+        continue;
+      }
+      if (state.wanted >= 2 && dP < 18) {
+        n.waitT = 1.5; n.dir = Math.atan2(n.g.position.x - px, n.g.position.z - pz);
+      }
+      if (n.waitT > 0) { n.waitT -= dt; continue; }
+      if (Math.random() < dt * 0.04) { n.waitT = 1 + Math.random() * 3; }
+      if (n.tx === null || n.tx === undefined) { setPedeTarget(n); continue; }
+      const dx = n.tx - n.g.position.x, dz = n.tz - n.g.position.z;
+      if (Math.hypot(dx, dz) < 1.2) { setPedeTarget(n); continue; }
+      n.dir = Math.atan2(dx, dz);
+      const nx = n.g.position.x + Math.sin(n.dir) * n.speed * dt;
+      const nz = n.g.position.z + Math.cos(n.dir) * n.speed * dt;
+      if (blocked(nx, nz, 0.5)) setPedeTarget(n);
+      else { n.g.position.x = nx; n.g.position.z = nz; }
+      n.g.rotation.y = n.dir;
+      if (Math.abs(n.g.position.x) > 214 || Math.abs(n.g.position.z) > 214) { n.g.position.x = px + rnd(-40, 40); n.g.position.z = pz + rnd(-40, 40); setPedeTarget(n); }
+    }
+  }
+
+  /* ======= УЛИЧНЫЕ ДЕТАЛИ: припаркованные машины, баки, киоски ======= */
+  (function buildStreetDetails() {
+    const spots = [
+      [-26, 18], [-26, -33], [19, 18], [19, -47], [64, 18], [64, -33],
+      [109, 63], [109, -18], [154, 18], [-71, 63], [-116, 63], [-116, -18],
+      [49, 49], [-35, 49], [120, 108], [135, 63],
+    ];
+    const cols = [0x8a8f96, 0x6b4a2f, 0x3c6e46, 0x8c2f2f, 0x2f4b6e, 0xb0a080];
+    for (let i = 0; i < spots.length; i++) {
+      const car = makeCar(new THREE.Vector3(spots[i][0], 0, spots[i][1]), cols[i % cols.length],
+        i % 3 === 0 ? 'Седан' : (i % 3 === 1 ? 'Жигули' : 'Приора'), false);
+      car.g.rotation.y = Math.floor(Math.random() * 2) * Math.PI;
+      car.parked = true;
+    }
+    const binMat = new THREE.MeshLambertMaterial({ color: 0x2e6b3e });
+    const bins = [[-20, 14], [-20, -30], [25, 14], [25, -44], [70, 14], [115, 60], [160, 14], [-77, 60], [-122, 60], [33, 46], [-41, 46], [88, 78]];
+    for (const b of bins) {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.45, 1.3, 8), binMat);
+      m.position.set(b[0], 0.65, b[1]); scene.add(m);
+    }
+    const kioskMat = new THREE.MeshLambertMaterial({ color: 0xd8b13a });
+    for (const k of [[-6, 38], [44, 60], [-84, -46], [100, 10]]) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.4, 2), kioskMat);
+      m.position.set(k[0], 1.2, k[1]); scene.add(m);
+      box(2.6, 0.2, 2.2, 0x8c2f2f, k[0], 2.5, k[1]);
+    }
+    const benchMat = new THREE.MeshLambertMaterial({ color: 0x7a5230 });
+    for (const b of [[-10, 46], [36, 46], [-96, -92], [-104, -92], [78, 76]]) {
+      box(1.8, 0.1, 0.5, 0, b[0], 0.45, b[1], null).material = benchMat;
+      box(1.8, 0.5, 0.08, 0, b[0], 0.7, b[1] - 0.25, null).material = benchMat;
+    }
+    label('ГАРАЖ ДЯДИ ВОВЫ', GARAGE_POS.x, 4.5, GARAGE_POS.z, '#ffd83d');
+    label('УЛИЧНЫЕ ГОНКИ', RACE_POS.x, 4.5, RACE_POS.z, '#7cf2ff');
+  })();
+
+  /* ======= СЛУЧАЙНЫЕ СОБЫТИЯ ======= */
+  let jobBeacon = null;
+  function makeCopAt(x, z) {
+    makeCop();
+    const c = cops[cops.length - 1];
+    if (c) c.g.position.set(x, 0, z);
+  }
+  let eventT = 25;
+  const RARE_COLORS = [0xffd700, 0xb026ff, 0x00e5ff];
+  function roadEventPos() {
+    const lines = [-210, -165, -120, -75, -30, 15, 60, 105, 150, 195];
+    const along = rnd(-200, 200);
+    if (Math.random() < 0.5) return { x: along, z: lines[Math.floor(Math.random() * lines.length)] + rnd(-3, 3) };
+    return { x: lines[Math.floor(Math.random() * lines.length)] + rnd(-3, 3), z: along };
+  }
+  function runRandomEvent() {
+    const px = player.position.x, pz = player.position.z;
+    const roll = Math.random();
+    if (roll < 0.14) {
+      if (!buba.alive) return 'skip';
+      BUBA.position.set(px + rnd(-25, 25), 0, pz + rnd(-25, 25));
+      buba.alive = true; buba.hp = 100; BUBA.visible = true;
+      toast('😈 БУБА ВЫСКОЧИЛ ИЗ-ЗА УГЛА! БЕГИ ИЛИ ДРАКСЕЛЬ!');
+      return 'ok';
+    }
+    if (roll < 0.26) {
+      if (goose.active) return 'skip';
+      GOOSE.position.set(px + rnd(-15, 15), 0, pz + rnd(-15, 15));
+      goose.active = true; goose.hp = 60; GOOSE.visible = true;
+      toast('🦢 ГУСЬ ОБЪЯВИЛ ОХОТУ! ОН ПОМНИТ ВСЁ!');
+      return 'ok';
+    }
+    if (roll < 0.36) {
+      const near = GRANDMA_SPOTS.some(s => Math.hypot(s[0] - px, s[1] - pz) < 40);
+      if (near) { toast('👵 БАБКИ УСТРОИЛИ СПОР ПРО ЦЕНЫ! «ДА ПРИ ТАКОМ-ТО ПРАВИТЕЛЕ...»'); Snd.beep(500, 0.1); }
+      else { toast('👵 РЯДОМ БАБКИ ОБСУЖДАЮТ СОСЕДЕЙ'); }
+      return 'ok';
+    }
+    if (roll < 0.5) {
+      const p = roadEventPos();
+      if (Math.hypot(p.x - px, p.z - pz) < 30) return 'skip';
+      const bad = makeCar(new THREE.Vector3(p.x, 0, p.z), 0x555555, 'Седан', false);
+      bad.broken = true; bad.smokeT = 0;
+      breaks.push({ car: bad, t: 60 });
+      toast('🚗 НА ДОРОГЕ СЛОМАННАЯ ТАЧКА — МОЖНО ЗАБРАТЬ НА МЕТАЛЛОЛОМ!');
+      return 'ok';
+    }
+    if (roll < 0.6) {
+      if (state.wanted < 1) return 'skip';
+      const p = roadEventPos();
+      makeCopAt(p.x, p.z);
+      toast('🚔 ПОЛИЦИЯ УСТРОИЛА ПРОВЕРКУ! ДОКУМЕНТЫ, ПОЖАЛУЙСТА!');
+      return 'ok';
+    }
+    if (roll < 0.7) {
+      toast('🏭 НА ГРЕЧНЕВОМ ЗАВОДЕ АВАРИЯ! МАМА В ЯРОСТИ!');
+      Snd.boom();
+      return 'ok';
+    }
+    if (roll < 0.82) {
+      const p = roadEventPos();
+      if (Math.hypot(p.x - px, p.z - pz) < 25) return 'skip';
+      const rare = makeCar(new THREE.Vector3(p.x, 0, p.z), RARE_COLORS[Math.floor(Math.random() * 3)], 'Приора', true);
+      rare.max = 50; rare.rare = true;
+      breaks.push({ car: rare, t: 90 });
+      toast('✨ В ГОРОДЕ ЗАМЕЧЕНА РЕДКАЯ ТАЧКА! УСПЕЙ УГНАТЬ!');
+      return 'ok';
+    }
+    const p = roadEventPos();
+    if (Math.hypot(p.x - px, p.z - pz) > 80) return 'skip';
+    job = { x: p.x, z: p.z, t: 90 };
+    toast('💼 ПРОХОЖИЙ ПРЕДЛАГАЕТ ПОДРАБОТКУ! ИДИ К ЖЁЛТОМУ МАЯЧКУ');
+    return 'ok';
+  }
+  function updateEvents(dt) {
+    eventT -= dt;
+    if (eventT <= 0) {
+      eventT = 30 + Math.random() * 30;
+      if (state.started && state.alive) runRandomEvent();
+    }
+    for (let i = breaks.length - 1; i >= 0; i--) {
+      const b = breaks[i];
+      b.t -= dt;
+      if (b.car.smokeT !== undefined) {
+        b.car.smokeT -= dt;
+        if (b.car.smokeT <= 0) { b.car.smokeT = 0.4; spawnSpark(b.car.g.position.clone().setY(1.2), 0x999999); }
+      }
+      if (b.t <= 0) {
+        scene.remove(b.car.g);
+        const ci = cars.indexOf(b.car);
+        if (ci >= 0) cars.splice(ci, 1);
+        breaks.splice(i, 1);
+      }
+    }
+    if (job) {
+      job.t -= dt;
+      if (job.t <= 0) { job = null; if (jobBeacon) jobBeacon.visible = false; }
+      else {
+        if (!jobBeacon) {
+          jobBeacon = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 6, 10),
+            new THREE.MeshBasicMaterial({ color: 0xffd83d, transparent: true, opacity: 0.45 }));
+          scene.add(jobBeacon);
+        }
+        jobBeacon.visible = true;
+        jobBeacon.position.set(job.x, 3, job.z);
+        if (Math.hypot(player.position.x - job.x, player.position.z - job.z) < 3) {
+          state.money += 80; state.stats.brooms += 0;
+          toast('💼 ПОДРАБОТКА ВЫПОЛНЕНА: +$80! (переносил гречку, наверное)');
+          Snd.ding(); updateHUD();
+          job = null; jobBeacon.visible = false;
+        }
+      }
+    }
+  }
+
+  /* ======= МАЯЧОК МИССИЙ ======= */
+  let beacon = null;
+  function ensureBeacon() {
+    if (!beacon) {
+      beacon = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.4, 8, 12),
+        new THREE.MeshBasicMaterial({ color: 0xff4444, transparent: true, opacity: 0.4 }));
+      beacon.visible = false;
+      scene.add(beacon);
+    }
+    return beacon;
+  }
+  function setBeacon(x, z, color) {
+    const b = ensureBeacon();
+    b.position.set(x, 4, z);
+    b.material.color.setHex(color || 0xff4444);
+    b.visible = true;
+  }
+  function hideBeacon() { if (beacon) beacon.visible = false; }
+
+  /* ======= МИССИИ (12 штук) ======= */
+  const MISSIONS = [
+    { id: 1, name: 'Гречневый кризис', giver: 'МАМА', dialog: 'Пеппа! Дома кончилась гречка! СРОЧНО принеси 3 пачки, иначе завод встанет!', desc: 'Собери 3 гречки (магазин/склад)', reward: { money: 400, condensed: 1 }, repeat: false,
+      check: () => state.buckwheat >= 3, done: () => { state.buckwheat -= 3; } },
+    { id: 2, name: 'Последний маршрут', giver: 'ВАСЯН-ТАКСИСТ', dialog: 'Братан, спина не та... Поработай за меня на такси! Пассажиры сами придут.', desc: 'Садишься в такси → 2 поездки с пассажиром', reward: { money: 350 }, repeat: true,
+      check: () => C.taxiRides >= 2, done: () => { C.taxiRides = 0; } },
+    { id: 3, name: 'Дядя Вова просил', giver: 'ДЯДЯ ВОВА', dialog: 'Пеппа, занеси мне детальку из военной части. Только тихо, там сапоги дырявые ходят.', desc: 'Дойди до военной части (дальний угол)', reward: { money: 250, broom: 2 }, repeat: true,
+      check: () => Math.hypot(player.position.x - MILITARY.x, player.position.z - MILITARY.z) < 8, done: () => {} },
+    { id: 4, name: 'Гусиная мафия', giver: 'ДЕД МОРОЗОВ', dialog: 'Один гусь качает район! Собери братьев и... то есть, разберись с ним!', desc: 'Устрани злого гуся', reward: { money: 300 }, repeat: true,
+      check: () => gooseGoneAfterStart, done: () => {} },
+    { id: 5, name: 'Работа мечты', giver: 'ДУХ ПЯТЁРОЧКИ', dialog: 'Отработай смену честно! 5 сканов штрихкодов — и ты легенда кассы!', desc: 'Просканируй 5 товаров на кассе', reward: { money: 300, broom: 3 }, repeat: false,
+      check: () => C.scans >= 5, done: () => { C.scans -= 5; } },
+    { id: 6, name: 'Золотая Приора', giver: 'СЛУХИ С УЛИЦ', dialog: 'Говорят, где-то стоит Золотая Приора с 2007-го. Найди и прокатись!', desc: 'Угони и прокатись на Приоре', reward: { money: 500 }, repeat: true,
+      check: () => state.driving && state.driving.name === 'Приора' && state.driving.speed > 15, done: () => {} },
+    { id: 7, name: 'Танковый переполох', giver: 'ГЕНЕРАЛ СВИНОЗОРОВ', dialog: 'Рядовой Пеппа! Произведи 5 выстрелов из танка. В честь учений. Честное слово, учения!', desc: 'Выстрели из танковой пушки 5 раз', reward: { money: 600 }, repeat: false,
+      check: () => C.shells >= 5, done: () => { C.shells -= 5; } },
+    { id: 8, name: 'Долг Ашота', giver: 'АШОТ-ОРУЖЕЙНИК', dialog: 'Салам, Пеппа! Купи хоть что-нибудь у меня, я кредиты отдаю за гречку!', desc: 'Купи что-нибудь в оружейке', reward: { money: 200 }, repeat: false,
+      check: () => C.shop >= 1, done: () => { C.shop -= 1; } },
+    { id: 9, name: 'Ночная доставка', giver: 'ТАИНСТВЕННЫЙ ГОЛОС', dialog: 'Псс... дождись ночи, приди к колодцу и захвати один секретный груз (яйцо).', desc: 'Ночью у колодца с 1 яйцом', reward: { money: 350 }, repeat: true,
+      check: () => isNight() && Math.hypot(player.position.x - WELL.x, player.position.z - WELL.z) < 6 && state.egg >= 1, done: () => { state.egg -= 1; } },
+    { id: 10, name: 'Пеппа против Бубы', giver: 'ГОРОД', dialog: 'Буба тероризирует Пеппу-Сити! Победить его 1 раз — и город твой (не совсем).', desc: 'Победи Бубу', reward: { money: 400 }, repeat: true,
+      check: () => C.bubaKills >= 1, done: () => { C.bubaKills -= 1; } },
+    { id: 11, name: 'Гречневый завод', giver: 'МАМА', dialog: 'Дочь, выйди на ринг за меня! Соседка опять наезжает на гречку!', desc: 'Победи в драке на заводе (поставь ставку и выиграй)', reward: { money: 450 }, repeat: true,
+      check: () => C.fightWins >= 1, done: () => { C.fightWins -= 1; } },
+    { id: 12, name: 'Король Пяткино', giver: 'СТАРЕЙШИНА ДЕРЕВНИ', dialog: 'Кто пройдет три испытания — тот Король Пяткино! Колодец, вывеска Васяна, бабки!', desc: '3 точки по очереди: колодец → вывеска → бабки', reward: { money: 800 }, repeat: false, chain: true,
+      stages: [
+        { desc: 'Этап 1/3: колодец в Пяткино', check: () => Math.hypot(player.position.x - WELL.x, player.position.z - WELL.z) < 6 },
+        { desc: 'Этап 2/3: вывеска Васяна', check: () => Math.hypot(player.position.x - (VILLAGE.x + 18), player.position.z - (VILLAGE.z - 8)) < 6 },
+        { desc: 'Этап 3/3: бабки у девятиэтажек', check: () => Math.hypot(player.position.x - GRANDMA_SPOTS[0][0], player.position.z - GRANDMA_SPOTS[0][1]) < 8 },
+      ], done: () => {} },
+  ];
+  let gooseGoneAfterStart = false;
+  let gooseWasActive = false;
+  function checkGooseKill() {
+    if (gooseWasActive && !goose.active) gooseGoneAfterStart = true;
+    if (goose.active) gooseWasActive = true;
+  }
+  function missionDesc(m) {
+    if (m.chain) return m.stages[curStage].desc;
+    return m.desc;
+  }
+  function acceptMission(id) {
+    const m = MISSIONS.find(x => x.id === id);
+    if (!m) return;
+    if (missionsDone[id] && !m.repeat) { toast('Эта миссия уже пройдена, легенда!'); return; }
+    curMission = m; curStage = 0;
+    toast('📜 МИССИЯ: ' + m.name + ' — «' + missionDesc(m) + '»');
+    Snd.beep(660, 0.12);
+    openMissions();
+  }
+  function missionTargetPos() {
+    if (!curMission) return null;
+    const px = player.position.x, pz = player.position.z;
+    if (curMission.id === 1) return { x: PYAT.x, z: PYAT.z };
+    if (curMission.id === 2) { const tx = cars.find(c => c.name === 'Такси'); return tx ? { x: tx.g.position.x, z: tx.g.position.z } : { x: 8, z: 8 }; }
+    if (curMission.id === 3) return { x: MILITARY.x, z: MILITARY.z };
+    if (curMission.id === 4) { return goose.active ? { x: GOOSE.position.x, z: GOOSE.position.z } : { x: px + 20, z: pz + 20 }; }
+    if (curMission.id === 5) return { x: PYAT.x, z: PYAT.z };
+    if (curMission.id === 6) { const pr = cars.find(c => c.name === 'Приора'); return pr ? { x: pr.g.position.x, z: pr.g.position.z } : null; }
+    if (curMission.id === 7) return { x: MILITARY.x + 14, z: MILITARY.z + 10 };
+    if (curMission.id === 8) return { x: GUNSHOP.x, z: GUNSHOP.z };
+    if (curMission.id === 9) return { x: WELL.x, z: WELL.z };
+    if (curMission.id === 10) { return buba.alive ? { x: BUBA.position.x, z: BUBA.position.z } : { x: 0, z: 0 }; }
+    if (curMission.id === 11) return { x: FACTORY.x + 12, z: FACTORY.z + 11.5 };
+    if (curMission.id === 12) {
+      const t = curMission.stages[curStage];
+      if (curStage === 0) return { x: WELL.x, z: WELL.z };
+      if (curStage === 1) return { x: VILLAGE.x + 18, z: VILLAGE.z - 8 };
+      return { x: GRANDMA_SPOTS[0][0], z: GRANDMA_SPOTS[0][1] };
+    }
+    return null;
+  }
+  function completeMission(m) {
+    m.done();
+    missionsDone[m.id] = true;
+    const r = m.reward;
+    if (r.money) { state.money += r.money; }
+    if (r.broom) { state.broom += r.broom; state.stats.brooms += r.broom; }
+    if (r.condensed) { state.condensed += r.condensed; }
+    curMission = null; curStage = 0;
+    hideBeacon();
+    toast('✅ МИССИЯ «' + m.name + '» ВЫПОЛНЕНА! +' + (r.money || 0) + '$');
+    Snd.ding();
+    checkAch();
+    saveGame();
+    updateHUD();
+  }
+  function checkMission() {
+    checkGooseKill();
+    if (!curMission) return;
+    const m = curMission;
+    if (m.chain) {
+      const st = m.stages[curStage];
+      setBeacon(missionTargetPos().x, missionTargetPos().z, 0xff8844);
+      if (st.check()) {
+        curStage++;
+        Snd.beep(880, 0.1);
+        if (curStage >= m.stages.length) completeMission(m);
+        else toast('📜 ' + m.stages[curStage].desc);
+      }
+      return;
+    }
+    const tp = missionTargetPos();
+    if (tp) setBeacon(tp.x, tp.z, 0xff4444);
+    if (m.check()) completeMission(m);
+  }
+  function openMissions() {
+    let html = '<h2>📜 ЗАДАНИЯ</h2>';
+    for (const m of MISSIONS) {
+      const done = missionsDone[m.id];
+      const active = curMission && curMission.id === m.id;
+      html += '<div class="row"><span><b>' + m.name + '</b> <small>(' + m.giver + ')</small><br><small>' +
+        (done ? '✔ пройдена' : missionDesc(m)) + '</small></span>' +
+        (active ? '<span>🎯</span>' : (done && !m.repeat ? '' :
+          '<button onclick="acceptMission(' + m.id + ')">' + (done ? 'Ещё раз' : 'Взять') + '</button>')) + '</div>';
+      if (active || (done && !m.repeat)) {
+        if (!html.includes('dlg' + m.id)) {
+          html += '<div class="row" id="dlg' + m.id + '"><small>💬 «' + m.dialog + '»</small></div>';
+        }
+      }
+    }
+    html += '<button class="close" onclick="closeOverlay()">Закрыть</button>';
+    panel.innerHTML = html;
+    overlay.classList.remove('hidden');
+  }
+
+  /* ======= АЧИВКИ ======= */
+  const ACH = [
+    { id: 'broom5', name: '🧹 Метлист', cond: () => state.broom + (state.stats.brooms - 1) >= 5 || state.broom >= 5, desc: 'Собери 5 метёл' },
+    { id: 'money1k', name: '💰 Первый лям (нет)', cond: () => state.money >= 1000, desc: 'Накопи $1000' },
+    { id: 'money5k', name: '💎 Гречковый магнат', cond: () => state.money >= 5000, desc: 'Накопи $5000' },
+    { id: 'buba3', name: '😈 Анти-Буба', cond: () => C.bubaKills >= 3, desc: 'Победи Бубу 3 раза' },
+    { id: 'goose', name: '🦢 Гусеборец', cond: () => C.gooseKills >= 1, desc: 'Победи злого гуся' },
+    { id: 'garage3', name: '🚗 Автопарк', cond: () => owned.length >= 3, desc: 'Купи 3 машины в гараж' },
+    { id: 'missions5', name: '📜 Миссионер', cond: () => Object.keys(missionsDone).length >= 5, desc: 'Пройди 5 миссий' },
+    { id: 'night', name: '🌙 Ночной житель', cond: () => isNight() && state.driving, desc: 'Покатайся ночью' },
+    { id: 'tank', name: '💥 Танкист', cond: () => C.shells >= 10, desc: '10 выстрелов из танка' },
+    { id: 'secrets10', name: '🕵️ Кладоискатель', cond: () => secretsDone.length >= 10, desc: 'Найди 10 секретиков' },
+    { id: 'allm', name: '👑 Король Пеппа-Сити', cond: () => Object.keys(missionsDone).length >= MISSIONS.length, desc: 'Пройди все миссии' },
+  ];
+  function checkAch() {
+    for (const a of ACH) {
+      if (ach[a.id]) continue;
+      let ok = false;
+      try { ok = a.cond(); } catch (e) { ok = false; }
+      if (ok) {
+        ach[a.id] = true;
+        toast('🏆 ДОСТИЖЕНИЕ: ' + a.name);
+        Snd.ding();
+      }
+    }
+  }
+  function openAch() {
+    let html = '<h2>🏆 ДОСТИЖЕНИЯ (' + Object.keys(ach).length + '/' + ACH.length + ')</h2>';
+    html += '<div class="row"><span>📊 Стата: метёл ' + state.stats.brooms + ' · сгущёнки ' + state.stats.condensed +
+      ' · угнано ' + state.stats.cars + ' · Буб побеждено ' + state.stats.buba + '</span></div>';
+    for (const a of ACH) {
+      html += '<div class="row"><span>' + (ach[a.id] ? '🏆 ' : '🔒 ') + a.name + '<br><small>' + a.desc + '</small></span></div>';
+    }
+    html += '<button class="close" onclick="closeOverlay()">Закрыть</button>';
+    panel.innerHTML = html;
+    overlay.classList.remove('hidden');
+  }
+
+  /* ======= СЕКРЕТИКИ (15 штук) ======= */
+  const SECRET_POS = [
+    [12, 34], [-33, -12], [70, -45], [118, 76], [165, 30], [-58, 80], [-130, -40],
+    [-88, -128], [30, 118], [95, 150], [-170, 60], [140, -120], [190, 100], [-40, 175], [55, -170],
+  ];
+  const secretMeshes = [];
+  (function buildSecrets() {
+    const mat = new THREE.MeshLambertMaterial({ color: 0xffd700, emissive: 0x664400 });
+    for (const p of SECRET_POS) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.8, 0.8), mat);
+      m.position.set(p[0], 1, p[1]);
+      scene.add(m);
+      secretMeshes.push(m);
+    }
+  })();
+  function updateSecrets(dt) {
+    for (const m of secretMeshes) {
+      if (!m.visible) continue;
+      m.rotation.y += dt * 2;
+      if (Math.hypot(m.position.x - player.position.x, m.position.z - player.position.z) < 2.5) {
+        m.visible = false;
+        secretsDone.push(SECRET_POS.findIndex(p => p[0] === m.position.x && p[1] === m.position.z));
+        state.money += 50; state.buckwheat += 1;
+        toast('🤫 СЕКРЕТИК НАЙДЕН! +$50 и гречка!');
+        Snd.ding();
+        checkAch(); updateHUD();
+      }
+    }
+  }
+
+  /* ======= УЛИЧНЫЕ ГОНКИ ======= */
+  const RACE_CPS = [[60, -30], [105, 15], [60, 60], [15, 60], [-30, 15]];
+  let race = null;
+  function tryRace() {
+    if (race) {
+      if (!state.driving) {
+        toast('Гонка отменена. Ты вышел из тачки, позор...');
+        race = null; hideBeacon();
+        return;
+      }
+      return;
+    }
+    if (!state.driving) { toast('Сядь в тачку, чтобы гонять! 🏁'); return; }
+    race = { cp: 0, t: 0 };
+    toast('🏁 ГОНКА! Бери чекпоинты по синему маячку!');
+    Snd.beep(880, 0.15);
+  }
+  function updateRace(dt) {
+    if (!race) return;
+    race.t += dt;
+    const cp = RACE_CPS[race.cp];
+    setBeacon(cp[0], cp[1], 0x3c8cff);
+    if (Math.hypot(player.position.x - cp[0], player.position.z - cp[1]) < 6) {
+      race.cp++;
+      Snd.beep(1100, 0.08);
+      if (race.cp >= RACE_CPS.length) {
+        const rew = Math.max(100, 600 - Math.floor(race.t) * 5);
+        state.money += rew;
+        toast('🏁 ФИНИШ! Время: ' + Math.floor(race.t) + 'с → +$' + rew);
+        Snd.ding();
+        race = null; hideBeacon();
+        checkAch(); updateHUD(); saveGame();
+      } else {
+        toast('Чекпоинт ' + race.cp + '/5!');
+      }
+    }
+    if (!state.driving) {
+      race.cancelT = (race.cancelT || 0) + dt;
+      if (race.cancelT > 5) { race = null; hideBeacon(); toast('Гонка брошена 🙁'); }
+    } else race.cancelT = 0;
+  }
+
+  /* ======= ГАРАЖ: 5 НОВЫХ МАШИН + УПРАВЛЕНИЕ ======= */
+  const GARAGE_CATALOG = [
+    { name: 'Газель', price: 450, max: 26, color: 0xd8d8d8, desc: 'Фургон для гречки' },
+    { name: 'Lada Granta', price: 500, max: 30, color: 0xb03030, desc: 'Бюджетно, но едет' },
+    { name: 'BMW E39', price: 900, max: 48, color: 0x1a1a22, desc: 'Бумер, брат' },
+    { name: 'G-Class', price: 1200, max: 34, color: 0x222222, desc: 'Кубик для пацанов' },
+    { name: 'УАЗ Буханка', price: 400, max: 24, color: 0x6b7a3a, desc: 'Проедет везде' },
+  ];
+  const CAR_COLORS = [0xd8d8d8, 0xb03030, 0x1a1a22, 0x2f6e46, 0x2f4b6e, 0xffd700, 0xff7700, 0x8844aa];
+  const WHEEL_COLORS = [0x16181c, 0xc8ccd0, 0xffd700];
+  SCRAP_PRICE['Газель'] = 200; SCRAP_PRICE['Lada Granta'] = 220;
+  SCRAP_PRICE['BMW E39'] = 500; SCRAP_PRICE['G-Class'] = 550; SCRAP_PRICE['УАЗ Буханка'] = 180;
+  function v8StyleCar(car) {
+    const n = car.name, g = car.g;
+    if (n === 'Газель') {
+      box(2.1, 1.1, 3.2, 0xe8e8e8, 0, 1.55, -0.9, g);
+      box(0.9, 0.4, 0.1, 0x223344, 0, 1.4, 1.35, g);
+    } else if (n === 'BMW E39') {
+      box(1.9, 0.1, 0.5, 0x101014, 0, 1.48, -1.8, g);
+      box(0.12, 0.14, 3.8, 0x101014, -1.16, 0.34, 0, g);
+      box(0.12, 0.14, 3.8, 0x101014, 1.16, 0.34, 0, g);
+      box(0.4, 0.1, 0.1, 0xfff2b0, -0.6, 0.62, 2.34, g);
+      box(0.4, 0.1, 0.1, 0xfff2b0, 0.6, 0.62, 2.34, g);
+    } else if (n === 'G-Class') {
+      box(2.1, 0.5, 2.6, car.bodyParts[0].material.color.getHex(), 0, 1.45, -0.2, g);
+      box(2.3, 0.1, 2.8, 0x2a2a2a, 0, 1.78, -0.2, g);
+      box(0.2, 0.5, 0.2, 0x33383d, -1.0, 1.1, 2.3, g);
+      box(0.2, 0.5, 0.2, 0x33383d, 1.0, 1.1, 2.3, g);
+      box(0.24, 0.55, 0.24, 0x26292b, -1.05, 1.3, 1.6, g);
+    } else if (n === 'Lada Granta') {
+      box(2.0, 0.14, 0.14, 0xc8ccd0, 0, 0.32, 2.36, g);
+      box(2.0, 0.14, 0.14, 0xc8ccd0, 0, 0.32, -2.36, g);
+      box(0.3, 0.12, 0.06, 0xfff2b0, -0.7, 0.7, 2.32, g);
+      box(0.3, 0.12, 0.06, 0xfff2b0, 0.7, 0.7, 2.32, g);
+    } else if (n === 'УАЗ Буханка') {
+      box(2.1, 0.9, 3.4, car.bodyParts[0].material.color.getHex(), 0, 1.5, 0.2, g);
+      box(1.7, 0.4, 0.1, 0x223344, 0, 1.35, 1.95, g);
+    }
+    if (car.plateText) makePlate(car);
+  }
+  function makePlate(car) {
+    if (car.plateMesh) { car.g.remove(car.plateMesh); car.plateMesh = null; }
+    if (!car.plateText) return;
+    const c = document.createElement('canvas'); c.width = 256; c.height = 64;
+    try {
+      const g = c.getContext('2d');
+      g.fillStyle = '#f2f2f2'; g.fillRect(0, 0, 256, 64);
+      g.strokeStyle = '#222'; g.lineWidth = 6; g.strokeRect(3, 3, 250, 58);
+      g.fillStyle = '#111'; g.font = 'bold 40px Arial'; g.textAlign = 'center';
+      g.fillText(car.plateText.slice(0, 8), 128, 46);
+    } catch (e) {}
+    const tex = new THREE.CanvasTexture(c);
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.22),
+      new THREE.MeshBasicMaterial({ map: tex }));
+    m.position.set(0, 0.55, 2.34);
+    car.g.add(m);
+    car.plateMesh = m;
+  }
+  function applyOwnedTune(car, entry) {
+    if (!car || !entry) return;
+    car.bodyParts[0].material.color.setHex(entry.color);
+    if (entry.lowered && !car.lowered) {
+      car.lowered = true;
+      for (const b of car.bodyParts) b.position.y -= (b.position.y < 0.8 ? 0.26 : 0.2);
+    }
+    car.subwoofer = !!entry.sub;
+    car.nitro = !!entry.nitro;
+    car.tuneLvl = entry.tuneLvl || 0;
+    car.baseMax = car.max;
+    car.max = Math.round(car.baseMax * (1 + 0.25 * car.tuneLvl));
+    car.plateText = entry.plate || '';
+    makePlate(car);
+  }
+  function spawnOwned(entry) {
+    if (ownedSpawn) {
+      scene.remove(ownedSpawn.g);
+      const ci = cars.indexOf(ownedSpawn);
+      if (ci >= 0) cars.splice(ci, 1);
+      if (state.driving === ownedSpawn) state.driving = null;
+      ownedSpawn = null;
+    }
+    const spec = GARAGE_CATALOG.find(x => x.name === entry.name);
+    const car = makeCar(new THREE.Vector3(GARAGE_POS.x + 4, 0, GARAGE_POS.z + 3), entry.color, entry.name, false);
+    if (spec) car.max = spec.max;
+    car.baseMax = car.max;
+    car.owned = true;
+    car.home = new THREE.Vector3(GARAGE_POS.x + 4, 0, GARAGE_POS.z + 3);
+    applyOwnedTune(car, entry);
+    v8StyleCar(car);
+    ownedSpawn = car;
+    return car;
+  }
+  function newCarSpecDetails(car) {
+    const n = car.name;
+    if (n === 'Газель' || n === 'Lada Granta' || n === 'BMW E39' || n === 'G-Class' || n === 'УАЗ Буханка') v8StyleCar(car);
+  }
+  function openGarage() {
+    let html = '<h2>🔧 ГАРАЖ ДЯДИ ВОВЫ</h2>';
+    html += '<div class="row"><span>💰 $' + state.money + ' · 🧹 ' + state.broom + '</span></div>';
+    if (owned.length) {
+      html += '<h3>Мои тачки</h3>';
+      owned.forEach((o, i) => {
+        const active = ownedSpawn && ownedSpawn.plateText === (o.plate || '') && ownedSpawn.name === o.name;
+        html += '<div class="row"><span>' + o.name + (active ? ' <small>(улица)</small>' : '') + '</span>' +
+          '<button onclick="selectOwned(' + i + ')">Выгнать</button> ' +
+          '<button onclick="sellOwned(' + i + ')">$' + Math.round((GARAGE_CATALOG.find(x => x.name === o.name) || { price: 300 }).price * 0.6) + '</button></div>';
+      });
+    }
+    html += '<h3>Автосалон</h3>';
+    for (const c of GARAGE_CATALOG) {
+      html += '<div class="row"><span>' + c.name + ' <small>(' + c.desc + ', до ' + c.max + ' км/ч)</small></span>' +
+        '<button onclick="buyCar(\'' + c.name + '\')">$' + c.price + '</button></div>';
+    }
+    if (ownedSpawn) {
+      html += '<h3>Тюнинг: ' + ownedSpawn.name + '</h3>';
+      html += '<div class="row"><span>🎨 Цвет</span><button onclick="paintOwned()">Перекрасить ($60)</button></div>';
+      html += '<div class="row"><span>⚙ Двигатель ур.' + (ownedSpawn.tuneLvl || 0) + '/2</span><button onclick="garTune(3)">$250</button></div>';
+      html += '<div class="row"><span>⬇ Занизить' + (ownedSpawn.lowered ? ' ✔' : '') + '</span><button onclick="garTune(0)">$120</button></div>';
+      html += '<div class="row"><span>🔊 Саб' + (ownedSpawn.subwoofer ? ' ✔' : '') + '</span><button onclick="garTune(1)">$150</button></div>';
+      html += '<div class="row"><span>🔥 Нитро' + (ownedSpawn.nitro ? ' ✔' : '') + '</span><button onclick="garTune(2)">$180</button></div>';
+      html += '<div class="row"><span>🔩 Номера</span><input id="plateIn" maxlength="8" placeholder="А123УС77" value="' + (ownedSpawn.plateText || '') + '">' +
+        '<button onclick="setPlate()">OK</button></div>';
+    }
+    html += '<button class="close" onclick="closeOverlay()">Закрыть</button>';
+    panel.innerHTML = html;
+    overlay.classList.remove('hidden');
+  }
+  function buyCar(name) {
+    const spec = GARAGE_CATALOG.find(x => x.name === name);
+    if (!spec) return;
+    if (state.money < spec.price) { toast('Не хватает денег, Пеппа!'); return; }
+    state.money -= spec.price;
+    owned.push({ name: spec.name, color: spec.color, plate: '', lowered: false, sub: false, nitro: false, tuneLvl: 0 });
+    toast('🚗 ' + spec.name + ' куплена! Забери её в гараже');
+    Snd.ding(); checkAch(); updateHUD(); openGarage(); saveGame(true);
+  }
+  function sellOwned(i) {
+    const o = owned[i];
+    if (!o) return;
+    const spec = GARAGE_CATALOG.find(x => x.name === o.name);
+    const price = Math.round((spec ? spec.price : 300) * 0.6);
+    if (ownedSpawn && ownedSpawn.name === o.name) {
+      scene.remove(ownedSpawn.g);
+      const ci = cars.indexOf(ownedSpawn);
+      if (ci >= 0) cars.splice(ci, 1);
+      if (state.driving === ownedSpawn) state.driving = null;
+      ownedSpawn = null;
+    }
+    owned.splice(i, 1);
+    state.money += price;
+    toast('💰 Продано за $' + price + '. Дядя Вова доволен');
+    Snd.ding(); updateHUD(); openGarage(); saveGame(true);
+  }
+  function selectOwned(i) {
+    const o = owned[i];
+    if (!o) return;
+    if (state.driving) { toast('Сначала выйди из текущей тачки!'); return; }
+    spawnOwned(o);
+    toast('🔑 ' + o.name + ' у гаража. Кнопка 🎮 — сесть');
+    Snd.ding(); openGarage(); saveGame(true);
+  }
+  function paintOwned() {
+    if (!ownedSpawn) return;
+    const o = owned.find(x => x.name === ownedSpawn.name);
+    if (!o) return;
+    if (state.money < 60) { toast('Не хватает денег!'); return; }
+    state.money -= 60;
+    const cur = o.color;
+    const idx = CAR_COLORS.indexOf(cur);
+    o.color = CAR_COLORS[(idx + 1) % CAR_COLORS.length];
+    ownedSpawn.bodyParts[0].material.color.setHex(o.color);
+    toast('🎨 Перекрашено!');
+    Snd.ding(); updateHUD(); openGarage(); saveGame(true);
+  }
+  function garTune(idx) {
+    if (!ownedSpawn) return;
+    const o = owned.find(x => x.name === ownedSpawn.name);
+    if (!o) return;
+    const costs = { 0: 120, 1: 150, 2: 180, 3: 250 };
+    const cost = costs[idx];
+    if (idx === 3 && (ownedSpawn.tuneLvl || 0) >= 2) { toast('Двигатель уже прокачан!'); return; }
+    if (idx === 0 && ownedSpawn.lowered) { toast('Уже занижено в пол!'); return; }
+    if (idx === 1 && ownedSpawn.subwoofer) { toast('Саб уже стоит!'); return; }
+    if (idx === 2 && ownedSpawn.nitro) { toast('Нитро уже стоит!'); return; }
+    if (state.money < cost) { toast('Не хватает денег!'); return; }
+    state.money -= cost;
+    if (idx === 0) { o.lowered = true; ownedSpawn.lowered = true; for (const b of ownedSpawn.bodyParts) b.position.y -= (b.position.y < 0.8 ? 0.26 : 0.2); toast('⬇ Занижено в ноль!'); }
+    else if (idx === 1) { o.sub = true; ownedSpawn.subwoofer = true; toast('🔊 Саб в багажнике!'); }
+    else if (idx === 2) { o.nitro = true; ownedSpawn.nitro = true; toast('🔥 Нитро! Синее пламя!'); }
+    else if (idx === 3) {
+      o.tuneLvl = (o.tuneLvl || 0) + 1;
+      ownedSpawn.tuneLvl = o.tuneLvl;
+      ownedSpawn.baseMax = ownedSpawn.baseMax || ownedSpawn.max;
+      ownedSpawn.max = Math.round(ownedSpawn.baseMax * (1 + 0.25 * ownedSpawn.tuneLvl));
+      toast('⚙ Двигатель ур.' + ownedSpawn.tuneLvl);
+    }
+    Snd.ding(); updateHUD(); openGarage(); saveGame(true);
+  }
+  function setPlate() {
+    if (!ownedSpawn) return;
+    const inp = document.getElementById('plateIn');
+    const o = owned.find(x => x.name === ownedSpawn.name);
+    if (!o) return;
+    const t = (inp && inp.value ? inp.value : '').toUpperCase().trim().slice(0, 8);
+    o.plate = t;
+    ownedSpawn.plateText = t;
+    makePlate(ownedSpawn);
+    toast('🔩 Номера: ' + (t || 'сняты'));
+    saveGame(true);
+  }
+
+  /* ======= ПОЛИЦЕЙСКИЕ МАШИНЫ + УБЕГАНИЕ ======= */
+  function makeCopCar() {
+    const car = makeCar(new THREE.Vector3(player.position.x + rnd(-60, 60), 0, player.position.z + rnd(-60, 60)), 0x283cbe, 'Полицейская', true);
+    car.max = 40;
+    const bar = box(1.0, 0.14, 0.3, 0xff2222, 0, 1.48, -0.2, car.g);
+    car.lightBar = bar;
+    car.isCopCar = true;
+    copCars.push(car);
+    return car;
+  }
+  function updateCopCars(dt) {
+    if (state.wanted >= 3 && copCars.length < 2) {
+      copCarTimer -= dt;
+      if (copCarTimer <= 0) { copCarTimer = 8; makeCopCar(); toast('🚔 ПОЛИЦИЯ ВЫКАТИЛА ПАТРУЛЬНЫЕ! УХОДИ ОТ ПОГОНИ!'); }
+    }
+    if (state.wanted === 0 && copCars.length) {
+      for (const c of copCars) scene.remove(c.g);
+      copCars.length = 0;
+      escT = 0;
+      return;
+    }
+    let nearest = Infinity;
+    for (const c of cops) {
+      if (c.hp > 0) nearest = Math.min(nearest, Math.hypot(c.g.position.x - player.position.x, c.g.position.z - player.position.z));
+    }
+    for (const c of copCars) {
+      const dx = player.position.x - c.g.position.x, dz = player.position.z - c.g.position.z;
+      const d = Math.hypot(dx, dz);
+      nearest = Math.min(nearest, d);
+      const ang = Math.atan2(dx, dz);
+      let da = ang - c.g.rotation.y;
+      while (da > Math.PI) da -= Math.PI * 2;
+      while (da < -Math.PI) da += Math.PI * 2;
+      c.g.rotation.y += clamp(da, -2 * dt, 2 * dt);
+      if (d > 8) {
+        const sp = 16 * Math.min(1, d / 20);
+        c.g.position.x += Math.sin(c.g.rotation.y) * sp * dt;
+        c.g.position.z += Math.cos(c.g.rotation.y) * sp * dt;
+      }
+      c.lightBar.material.color.setHex(Math.floor(performance.now() / 250) % 2 ? 0xff2222 : 0x2244ff);
+      if (d < 2.5 && state.driving) {
+        state.hp -= 8 * dt;
+        if (Math.random() < dt) toast('🚨 Таранят! Уходи!');
+      }
+    }
+    if (state.wanted > 0) {
+      if (nearest > 70) {
+        escT += dt;
+        if (escT >= 18) {
+          escT = 0;
+          state.wanted = Math.max(0, state.wanted - 1);
+          toast('😎 Ты ушёл от полиции! Розыск: ' + '★'.repeat(state.wanted));
+          Snd.ding(); updateHUD();
+        }
+      } else escT = 0;
+    }
+  }
+
+  /* ======= МИНИКАРТА + ПОЛНАЯ КАРТА ======= */
+  let miniCanvas = null, miniCtx = null;
+  function buildMini() {
+    miniCanvas = document.createElement('canvas');
+    miniCanvas.id = 'mini';
+    miniCanvas.width = 120; miniCanvas.height = 120;
+    miniCanvas.style.cssText = 'position:fixed;left:8px;top:74px;width:120px;height:120px;z-index:12;pointer-events:none;background:rgba(10,14,22,0.55);border-radius:10px;border:2px solid rgba(255,255,255,0.25)';
+    document.body.appendChild(miniCanvas);
+    miniCtx = miniCanvas.getContext('2d');
+  }
+  const POIS = [
+    { x: 0, z: 0, n: '🏠', full: 'Центр' },
+    { x: -14, z: 52, n: '🛒', full: 'Пятёрочка' },
+    { x: 30, z: 52, n: '🏪', full: 'Магнит' },
+    { x: 82, z: 82, n: '🏭', full: 'Гречзавод' },
+    { x: 127, z: 127, n: '🎖', full: 'Военчасть' },
+    { x: -100, z: -100, n: '🏡', full: 'Пяткино' },
+    { x: 0, z: 32, n: '🔫', full: 'Оружейка Ашота' },
+    { x: -45, z: 36, n: '🔧', full: 'Гараж Дяди Вовы' },
+    { x: 7, z: 19, n: '🏁', full: 'Уличные гонки' },
+    { x: 82, z: -22, n: '⛽', full: 'Заправка' },
+    { x: 5, z: -60, n: '🚗', full: 'Ламба' },
+  ];
+  function w2m(x, z, size, range) {
+    return [size / 2 + (x - player.position.x) / range * (size / 2),
+            size / 2 + (z - player.position.z) / range * (size / 2)];
+  }
+  function drawMini() {
+    if (!miniCtx) return;
+    const size = 120, range = 90;
+    miniCtx.clearRect(0, 0, size, size);
+    const grid = [-210, -165, -120, -75, -30, 15, 60, 105, 150, 195];
+    miniCtx.strokeStyle = 'rgba(255,255,255,0.25)'; miniCtx.lineWidth = 2;
+    for (const g of grid) {
+      const a1 = w2m(g, g, size, range);
+      let m1 = w2m(g, -210, size, range), m2 = w2m(g, 210, size, range);
+      if ((m1[0] > 0 && m1[0] < size) || (m2[0] > 0 && m2[0] < size)) { miniCtx.beginPath(); miniCtx.moveTo(m1[0], m1[1]); miniCtx.lineTo(m2[0], m2[1]); miniCtx.stroke(); }
+      m1 = w2m(-210, g, size, range); m2 = w2m(210, g, size, range);
+      if ((m1[1] > 0 && m1[1] < size) || (m2[1] > 0 && m2[1] < size)) { miniCtx.beginPath(); miniCtx.moveTo(m1[0], m1[1]); miniCtx.lineTo(m2[0], m2[1]); miniCtx.stroke(); }
+    }
+    miniCtx.font = '10px Arial'; miniCtx.textAlign = 'center';
+    for (const p of POIS) {
+      const m = w2m(p.x, p.z, size, range);
+      if (m[0] < 4 || m[0] > size - 4 || m[1] < 4 || m[1] > size - 4) continue;
+      miniCtx.fillText(p.n, m[0], m[1] + 4);
+    }
+    for (const c of copCars) {
+      const m = w2m(c.g.position.x, c.g.position.z, size, range);
+      miniCtx.fillStyle = '#3c6bff'; miniCtx.fillRect(m[0] - 2, m[1] - 2, 4, 4);
+    }
+    for (const c of cops) {
+      if (c.hp <= 0) continue;
+      const m = w2m(c.g.position.x, c.g.position.z, size, range);
+      miniCtx.fillStyle = '#3c6bff'; miniCtx.fillRect(m[0] - 1.5, m[1] - 1.5, 3, 3);
+    }
+    if (beacon && beacon.visible) {
+      const m = w2m(beacon.position.x, beacon.position.z, size, range);
+      miniCtx.fillStyle = '#ff4444';
+      miniCtx.beginPath(); miniCtx.arc(clamp(m[0], 5, size - 5), clamp(m[1], 5, size - 5), 4, 0, 7); miniCtx.fill();
+    }
+    if (jobBeacon && jobBeacon.visible) {
+      const m = w2m(jobBeacon.position.x, jobBeacon.position.z, size, range);
+      miniCtx.fillStyle = '#ffd83d';
+      miniCtx.beginPath(); miniCtx.arc(clamp(m[0], 5, size - 5), clamp(m[1], 5, size - 5), 4, 0, 7); miniCtx.fill();
+    }
+    if (mapMarker) {
+      const m = w2m(mapMarker.x, mapMarker.z, size, range);
+      miniCtx.fillStyle = '#ff44cc';
+      miniCtx.beginPath(); miniCtx.arc(clamp(m[0], 5, size - 5), clamp(m[1], 5, size - 5), 4, 0, 7); miniCtx.fill();
+    }
+    const pm = w2m(player.position.x, player.position.z, size, range);
+    miniCtx.save();
+    miniCtx.translate(pm[0], pm[1]);
+    miniCtx.rotate(-yaw + Math.PI);
+    miniCtx.fillStyle = '#ff88bb';
+    miniCtx.beginPath();
+    miniCtx.moveTo(0, -6); miniCtx.lineTo(4, 5); miniCtx.lineTo(-4, 5); miniCtx.closePath();
+    miniCtx.fill();
+    miniCtx.restore();
+  }
+  function openMap() {
+    let html = '<h2>🗺 КАРТА ПЕППА-СИТИ</h2>';
+    html += '<canvas id="bigMap" width="270" height="270" style="width:270px;height:270px;background:#0a1420;border-radius:12px;touch-action:none"></canvas>';
+    html += '<div class="row"><small>Тапни по карте — поставить метку. Дистанция появится внизу.</small></div>';
+    html += '<div class="row"><span id="mapInfo">' + (mapMarker ? '📍 Метка: ' + Math.round(Math.hypot(mapMarker.x - player.position.x, mapMarker.z - player.position.z)) + ' м' : 'Метка не поставлена') + '</span>' +
+      '<button onclick="clearMapMarker()">Сброс</button></div>';
+    for (const p of POIS) {
+      const d = Math.round(Math.hypot(p.x - player.position.x, p.z - player.position.z));
+      html += '<div class="row"><span>' + p.n + ' ' + p.full + '</span><small>' + d + ' м</small></div>';
+    }
+    html += '<button class="close" onclick="closeOverlay()">Закрыть</button>';
+    panel.innerHTML = html;
+    overlay.classList.remove('hidden');
+    const cv = document.getElementById('bigMap');
+    if (cv) {
+      const R = 150;
+      const toC = (x, z) => [135 + (x - player.position.x) / R * 135, 135 + (z - player.position.z) / R * 135];
+      const g = cv.getContext('2d');
+      g.fillStyle = '#0a1420'; g.fillRect(0, 0, 270, 270);
+      const grid = [-210, -165, -120, -75, -30, 15, 60, 105, 150, 195];
+      g.strokeStyle = '#2a3a4a'; g.lineWidth = 3;
+      for (const gr of grid) {
+        let a = toC(gr, -210), b = toC(gr, 210);
+        g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke();
+        a = toC(-210, gr); b = toC(210, gr);
+        g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke();
+      }
+      g.font = '13px Arial'; g.textAlign = 'center';
+      for (const p of POIS) {
+        const c = toC(p.x, p.z);
+        g.fillText(p.n, c[0], c[1] + 4);
+      }
+      if (mapMarker) { const c = toC(mapMarker.x, mapMarker.z); g.fillStyle = '#ff44cc'; g.beginPath(); g.arc(c[0], c[1], 5, 0, 7); g.fill(); }
+      const pc = toC(player.position.x, player.position.z);
+      g.fillStyle = '#ff88bb'; g.beginPath(); g.arc(pc[0], pc[1], 6, 0, 7); g.fill();
+      cv.addEventListener('click', function (e) {
+        const r = cv.getBoundingClientRect();
+        const cx = (e.touches ? e.touches[0].clientX : e.clientX) - r.left;
+        const cy = (e.touches ? e.touches[0].clientY : e.clientY) - r.top;
+        const wx = player.position.x + (cx - 135) / 135 * R;
+        const wz = player.position.z + (cy - 135) / 135 * R;
+        mapMarker = { x: wx, z: wz };
+        const info = document.getElementById('mapInfo');
+        if (info) info.textContent = '📍 Метка: ' + Math.round(Math.hypot(wx - player.position.x, wz - player.position.z)) + ' м';
+        toast('📍 Метка поставлена! Иди по розовой точке');
+        openMap();
+      });
+    }
+  }
+  function clearMapMarker() { mapMarker = null; openMap(); }
+
+  /* ======= ТЕЛЕФОН С ВКЛАДКАМИ ======= */
+  let phoneTab = 'main';
+  function v8OpenPhone() {
+    const tabs = [
+      ['main', '📱'], ['missions', '📜'], ['map', '🗺'], ['ach', '🏆'], ['garage', '🔧'],
+    ];
+    let html = '<h2>📱 ТЕЛЕФОН ПЕППЫ</h2><div class="row">';
+    for (const t of tabs) {
+      html += '<button onclick="phoneTab(\'' + t[0] + '\')" style="' + (phoneTab === t[0] ? 'background:#ff88bb' : '') + '">' + t[1] + '</button>';
+    }
+    html += '</div>';
+    if (phoneTab === 'main') {
+      const s = state.stats;
+      html += '<h3>🚚 Доставка транспорта (за метлы)</h3>' +
+        '<div class="row"><span>🚗 Приора</span><button onclick="callCar(0,3)">🧹 3</button></div>' +
+        '<div class="row"><span>🚜 Танк</span><button onclick="callCar(1,10)">🧹 10</button></div>' +
+        '<h3>📊 Статистика</h3>' +
+        '<div class="stat">🧹 метёл собрано: ' + s.brooms + '</div>' +
+        '<div class="stat">🥫 съедено сгущёнки: ' + s.condensed + '</div>' +
+        '<div class="stat">🚗 угнано тачек: ' + s.cars + '</div>' +
+        '<div class="stat">🐷 побеждено Буб: ' + s.buba + '</div>' +
+        '<div class="stat">🔧 машин в гараже: ' + owned.length + '</div>' +
+        '<div class="stat">📜 миссий пройдено: ' + Object.keys(missionsDone).length + '/' + MISSIONS.length + '</div>' +
+        '<h3>🔑 Чит-коды</h3>' +
+        '<div class="row"><input id="cheatIn" placeholder="СВИН / БАТЯ / ГРЕЧА">' +
+        '<button onclick="applyCheat()">OK</button></div>';
+    } else if (phoneTab === 'missions') { openMissions(); return; }
+    else if (phoneTab === 'map') { openMap(); return; }
+    else if (phoneTab === 'ach') { openAch(); return; }
+    else if (phoneTab === 'garage') { openGarage(); return; }
+    html += '<button class="close" onclick="closeOverlay()">Закрыть</button>';
+    panel.innerHTML = html;
+    overlay.classList.remove('hidden');
+  }
+  function v8PhoneTab(t) { phoneTab = t; v8OpenPhone(); }
+
+  /* ======= НАСТРОЙКИ v8 ======= */
+  function v8OpenSettings() {
+    const qn = { low: 'НИЗКОЕ', med: 'СРЕДНЕЕ', high: 'ВЫСОКОЕ' }[S.quality];
+    let html = '<h2>⚙ НАСТРОЙКИ</h2>';
+    html += '<div class="row"><span>🖼 Графика: ' + qn + '</span><button onclick="cycleQuality()">Сменить</button></div>';
+    html += '<div class="row"><span>🕹 Чувствительность: ' + S.sens.toFixed(1) + 'x</span><button onclick="sensStep()">±</button></div>';
+    html += '<div class="row"><span>🔘 Размер кнопок: ' + S.btn.toFixed(1) + 'x</span><button onclick="btnStep()">±</button></div>';
+    html += '<div class="row"><span>✨ Эффекты: ' + (S.fx ? 'вкл' : 'выкл') + '</span><button onclick="toggleFx()">±</button></div>';
+    html += '<div class="row"><span>🗺 Миникарта: ' + (S.mini ? 'вкл' : 'выкл') + '</span><button onclick="toggleMini()">±</button></div>';
+    html += '<div class="row"><span>🔊 Звук</span><button onclick="toggleSound()">±</button></div>';
+    html += '<div class="row"><span>👁 Камера (1/3 лицо)</span><button onclick="toggleFP()">±</button></div>';
+    html += '<div class="row"><span>📻 Радио</span><button onclick="cycleRadio()">±</button></div>';
+    html += '<div class="row warn2"><span>🗑 Удалить прогресс</span><button onclick="menuNewGame()">Новая игра</button></div>';
+    html += '<button class="close" onclick="closeOverlay()">Закрыть</button>';
+    panel.innerHTML = html;
+    overlay.classList.remove('hidden');
+  }
+  window.__v8cycleQuality = function () {
+    S.quality = S.quality === 'low' ? 'med' : (S.quality === 'med' ? 'high' : 'low');
+    applySettings(); saveGame(true); v8OpenSettings();
+  };
+  window.__v8sensStep = function () { S.sens = Math.round((S.sens + 0.25) * 100) % 400 / 100 || 0.25; if (S.sens < 0.25) S.sens = 0.25; applySettings(); saveGame(true); v8OpenSettings(); };
+  window.__v8btnStep = function () { S.btn = Math.round((S.btn + 0.1) * 10) % 30 / 10 || 0.5; if (S.btn < 0.5) S.btn = 0.5; applySettings(); saveGame(true); v8OpenSettings(); };
+  window.__v8toggleFx = function () { S.fx = !S.fx; applySettings(); saveGame(true); v8OpenSettings(); };
+  window.__v8toggleMini = function () { S.mini = !S.mini; applySettings(); saveGame(true); v8OpenSettings(); };
+
+  /* ======= ПОДСКАЗКА ЦЕЛИ (#mhint) ======= */
+  let mhintEl = null;
+  function buildMhint() {
+    mhintEl = document.createElement('div');
+    mhintEl.id = 'mhint';
+    mhintEl.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:12px;z-index:12;pointer-events:none;font:bold 13px Arial;color:#fff;background:rgba(10,14,22,0.65);padding:6px 12px;border-radius:10px;max-width:80vw;text-align:center';
+    document.body.appendChild(mhintEl);
+  }
+  function updateMhint() {
+    if (!mhintEl) return;
+    let txt = '';
+    if (state.wanted > 0) {
+      txt += '🚨 РОЗЫСК: ' + '★'.repeat(state.wanted);
+      if (escT > 0) txt += ' · уходи от копов: ' + Math.ceil(18 - escT) + 'с';
+      txt += ' | ';
+    }
+    if (curMission) {
+      txt += '📜 ' + curMission.name + ': ' + (curMission.chain ? curMission.stages[curStage].desc : curMission.desc);
+      const tp = missionTargetPos();
+      if (tp) txt += ' (' + Math.round(Math.hypot(tp.x - player.position.x, tp.z - player.position.z)) + ' м)';
+    } else if (race) {
+      txt += '🏁 Чекпоинт ' + (race.cp + 1) + '/5 · ' + Math.floor(race.t) + 'с';
+    } else if (mapMarker) {
+      txt += '📍 Метка: ' + Math.round(Math.hypot(mapMarker.x - player.position.x, mapMarker.z - player.position.z)) + ' м';
+    }
+    mhintEl.textContent = txt;
+    mhintEl.style.display = txt ? 'block' : 'none';
+  }
+
+  /* ======= МАСТЕР-ЦИКЛ tick(dt, now) ======= */
+  let missionAcc = 0, miniAcc = 0, saveAcc = 0, rideAcc = 0;
+  function tick(dt, now) {
+    if (!state.started) return;
+    dayT = (dayT + dt / DAY_LEN) % 1;
+    updateDayNight();
+    updateWeather(dt);
+    updateEvents(dt);
+    updateCopCars(dt);
+    updateSecrets(dt);
+    updateRace(dt);
+    missionAcc += dt;
+    if (missionAcc >= 0.25) {
+      missionAcc = 0;
+      checkMission();
+      checkAch();
+    }
+    if (beacon && beacon.visible) {
+      const s = 1 + Math.sin(now / 200) * 0.15;
+      beacon.scale.set(s, 1, s);
+    }
+    if (curMission && curMission.id === 2 && state.driving && state.driving.name === 'Такси' && Math.abs(state.driving.speed) > 8) {
+      rideAcc += dt;
+      if (rideAcc >= 8) {
+        rideAcc = 0;
+        C.taxiRides = (C.taxiRides || 0) + 1;
+        toast('🚕 Пассажир довезён (' + C.taxiRides + '/2)!');
+        Snd.ding();
+      }
+    } else if (!state.driving || state.driving.name !== 'Такси') rideAcc = 0;
+    miniAcc += dt;
+    if (miniAcc >= 0.15) {
+      miniAcc = 0;
+      if (S.mini && miniCanvas) drawMini();
+    }
+    updateMhint();
+    saveAcc += dt;
+    if (saveAcc >= 20) { saveAcc = 0; saveGame(true); }
+  }
+
+  /* ======= ХУК ВЫСТРЕЛА ======= */
+  function onShot() {
+    const px = player.position.x, pz = player.position.z;
+    for (const n of PEDES) {
+      const d = Math.hypot(n.g.position.x - px, n.g.position.z - pz);
+      if (d < 25) pedePanic(n, px, pz);
+    }
+  }
+
+  /* ======= ОБЁРТКИ СУЩЕСТВУЮЩИХ ФУНКЦИЙ ======= */
+  const _scanItem = scanItem;
+  scanItem = function (btn) { const r = _scanItem(btn); C.scans++; checkAch(); return r; };
+  const _buyGun = buyGun;
+  buyGun = function (gi) { const r = _buyGun(gi); if (r !== false) C.shop++; return r; };
+  const _buyAmmoInShop = buyAmmoInShop;
+  buyAmmoInShop = function () { const r = _buyAmmoInShop(); C.shop++; return r; };
+  const _fireShell = fireShell;
+  fireShell = function () { const r = _fireShell(); C.shells++; checkAch(); return r; };
+  const _killBuba = killBuba;
+  killBuba = function () { const r = _killBuba(); C.bubaKills = (C.bubaKills || 0) + 1; checkAch(); return r; };
+  const _killGoose = killGoose;
+  killGoose = function () { const r = _killGoose(); C.gooseKills = (C.gooseKills || 0) + 1; gooseGoneAfterStart = true; checkAch(); return r; };
+  let fightBroomSnap = null;
+  const _startFight = startFight;
+  startFight = function (betKind) {
+    fightBroomSnap = state.broom;
+    const r = _startFight(betKind);
+    if (!state.fight) fightBroomSnap = null;
+    return r;
+  };
+
+  /* ======= ИНИЦИАЛИЗАЦИЯ ======= */
+  C.bubaKills = C.bubaKills || 0;
+  C.gooseKills = C.gooseKills || 0;
+  C.taxiRides = C.taxiRides || 0;
+  (function spawnNewCars() {
+    makeCar(new THREE.Vector3(FACTORY.x - 8, 0, FACTORY.z - 6), 0xd8d8d8, 'Газель', false);
+    makeCar(new THREE.Vector3(MAGNIT.x + 6, 0, MAGNIT.z + 4), 0xb03030, 'Lada Granta', false);
+    makeCar(new THREE.Vector3(18, 0, -12), 0x1a1a22, 'BMW E39', true);
+    makeCar(new THREE.Vector3(MILITARY.x - 10, 0, MILITARY.z + 6), 0x222222, 'G-Class', false);
+    makeCar(new THREE.Vector3(VILLAGE.x - 10, 0, VILLAGE.z + 6), 0x6b7a3a, 'УАЗ Буханка', false);
+  })();
+  buildMini();
+  buildMhint();
+  loadGame();
+  menuShow();
+  updateDayNight();
+  openPhone = v8OpenPhone;
+  openSettings = v8OpenSettings;
+  window.menuNewGame = menuNewGame;
+  window.V8doWipe = V8doWipe;
+  window.menuSettings = v8OpenSettings;
+  window.openGarage = openGarage;
+  window.acceptMission = acceptMission;
+  window.openMissions = openMissions;
+  window.openMap = openMap;
+  window.openAch = openAch;
+  window.phoneTab = v8PhoneTab;
+  window.clearMapMarker = clearMapMarker;
+  window.tryRace = tryRace;
+  window.buyCar = buyCar;
+  window.sellOwned = sellOwned;
+  window.selectOwned = selectOwned;
+  window.paintOwned = paintOwned;
+  window.garTune = garTune;
+  window.setPlate = setPlate;
+  window.cycleQuality = window.__v8cycleQuality;
+  window.sensStep = window.__v8sensStep;
+  window.btnStep = window.__v8btnStep;
+  window.toggleFx = window.__v8toggleFx;
+  window.toggleMini = window.__v8toggleMini;
+  document.addEventListener('visibilitychange', () => { if (document.hidden) saveGame(true); });
+  window.addEventListener('pagehide', () => saveGame(true));
+
+  return {
+    tick, onShot, pedes: updatePedes,
+    nearGarage: () => Math.hypot(player.position.x - GARAGE_POS.x, player.position.z - GARAGE_POS.z) < 5,
+    nearRace: () => Math.hypot(player.position.x - RACE_POS.x, player.position.z - RACE_POS.z) < 5,
+    tryRace, openGarage, acceptMission, openMissions, openMap, openAch,
+    menuNewGame, menuSettings: v8OpenSettings, applySettings, saveGame,
+    checkMission, checkAch, hasSave, loadGame,
+    updateDayNight, isNight, updateCopCars, updateEvents, updateSecrets, updateRace,
+    S, C, MISSIONS, POIS,
+    get owned() { return owned; },
+    get ownedSpawn() { return ownedSpawn; },
+    get curMission() { return curMission; },
+    get missionsDone() { return missionsDone; },
+    get ach() { return ach; },
+    get secretsDone() { return secretsDone; },
+    get dayT() { return dayT; },
+    set dayT(v) { dayT = v; },
+    get race() { return race; },
+    get beacon() { return beacon; },
+    get miniCanvas() { return miniCanvas; },
+    get fightBroomSnap() { return fightBroomSnap; },
+    set fightBroomSnap(v) { fightBroomSnap = v; },
+  };
+})();
+window.V8 = V8;
+
 /* ======= ЭКСПОРТ ДЛЯ ТЕСТОВ / onclick ======= */
 window.buyItem = buyItem; window.buyAmmoInShop = buyAmmoInShop;
 window.startWork = startWork; window.scanItem = scanItem; window.closeOverlay = closeOverlay;
@@ -1889,7 +3194,7 @@ window.openSide = openSide; window.closeSide = closeSide; window.openSettings = 
 window.toggleFP = toggleFP; window.newGame = newGame; window.exitToMenu = exitToMenu;
 window.upgGunInShop = upgGunInShop;
 window.startGame = startGame; window.openGunshop = openGunshop; window.buyGun = buyGun;
-window.__game = { state, cars, cops, action, TRAFFIC, PEDES, player, camera, startGame, toggleFP, openGunshop, buyGun, openTuning, payTune, scrapCar, openPhone, wellEvent, openFightMenu, startFight, helpMom, subBlast, applyCheat, callCar, Snd, RADIO, playerMesh, goose, toggleSound, cycleRadio };
+window.__game = { state, cars, cops, V8, action, TRAFFIC, PEDES, player, camera, startGame, toggleFP, openGunshop, buyGun, openTuning, payTune, scrapCar, openPhone, wellEvent, openFightMenu, startFight, helpMom, subBlast, applyCheat, callCar, Snd, RADIO, playerMesh, goose, toggleSound, cycleRadio };
 </script>
 </body>
 </html>
